@@ -356,12 +356,13 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
       { wrapper: Wrapper }
     );
 
-    expect(screen.getByTestId('add-comment-checkbox')).toBeChecked();
+    expect(screen.getByTestId('add-comment-checkbox')).not.toBeChecked();
+
+    // Marcar checkbox e escrever comentário
+    await user.click(screen.getByTestId('add-comment-checkbox'));
     expect(screen.getByTestId('modal-comment-textarea')).toBeInTheDocument();
 
-    // Altera o comentário
     const textarea = screen.getByTestId('modal-comment-textarea');
-    await user.clear(textarea);
     await user.type(textarea, 'Necessário ajustar testes unitários antes do merge');
 
     await user.click(screen.getByTestId('confirm-reject-btn'));

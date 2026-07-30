@@ -35,8 +35,8 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const [addTag, setAddTag] = useState(true);
   const [selectedTag, setSelectedTag] = useState(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
   const [targetStatus, setTargetStatus] = useState(isReject ? 'em correção' : 'qa');
-  const [addComment, setAddComment] = useState(isReject);
-  const [commentText, setCommentText] = useState(isReject ? 'Tarefa enviada para correção no Code Review.' : '');
+  const [addComment, setAddComment] = useState(false);
+  const [commentText, setCommentText] = useState('');
   const [confirmUnfinishedPipeline, setConfirmUnfinishedPipeline] = useState(false);
   const [confirmMissingBackend, setConfirmMissingBackend] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -82,8 +82,8 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   useEffect(() => {
     setApproveMr(!isReject);
     setSelectedTag(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
-    setAddComment(isReject);
-    setCommentText(isReject ? 'Tarefa enviada para correção no Code Review.' : '');
+    setAddComment(false);
+    setCommentText('');
     if (!isReject && needsBackendOk) {
       setTargetStatus('code review');
     } else {
