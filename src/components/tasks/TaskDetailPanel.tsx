@@ -5,6 +5,7 @@ import { useTaskMRs } from '../../hooks/entities/useMRs';
 import { MRList } from '../mr/MRList';
 import { MRDiffViewer } from '../mr/MRDiffViewer';
 import { PipelineViewer } from '../pipeline/PipelineViewer';
+import { getMRProjectName, isFrontendMR } from '../../utils/mrUtils';
 import {
   ExternalLink,
   User,
@@ -72,6 +73,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const numericMrIid = rawNumericIid !== null && !isNaN(rawNumericIid) ? rawNumericIid : null;
 
   const selectedMr = taskMrs.find((m) => m.iid === numericMrIid);
+  const selectedMrIsFrontend = selectedMr ? isFrontendMR(selectedMr) : true;
+  const selectedMrProjectName = selectedMr ? getMRProjectName(selectedMr) : '';
   const mrPipelineStatus = selectedMr?.pipeline?.status;
 
   let pipelineTabClass = 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/50';
@@ -115,8 +118,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               {selectedTask.custom_id || selectedTask.id}
             </span>
             {isValidMrId && numericMrIid && (
-              <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-blue-950 text-blue-300 border border-blue-800/60">
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-mono border ${
+                  selectedMrIsFrontend
+                    ? 'bg-blue-950 text-blue-300 border-blue-800/60'
+                    : 'bg-purple-950 text-purple-300 border-purple-700/60'
+                }`}
+              >
                 MR #{numericMrIid}
+                {selectedMrProjectName ? ` (${selectedMrProjectName})` : ''}
               </span>
             )}
           </div>
