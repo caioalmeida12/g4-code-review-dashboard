@@ -116,3 +116,41 @@ export function useReturnToCorrectionForPipeline() {
     },
   });
 }
+
+export function useReturnToCorrectionForConflict() {
+  const tagTaskMutation = useTagTask();
+  const updateStatusMutation = useUpdateTaskStatus();
+  const postCommentMutation = usePostClickUpComment();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      taskId,
+      mrIid,
+      mrTitle,
+      targetBranch,
+      comment,
+    }: {
+      taskId: string;
+      mrIid?: number;
+      mrTitle?: string;
+      targetBranch?: string;
+      comment?: string;
+    }) => {
+      const mrDetailsText = mrIid ? `MR !${mrIid}${mrTitle ? ` (${mrTitle})` : ''}` : 'MR';
+      const targetBranchText = targetBranch ? ` com a branch de destino (${targetBranch})` : '';
+      const commentText =
+        comment ||
+        `O Merge Request ${mrDetailsText} possui conflitos de merge${targetBranchText}. Favor resolver os conflitos para dar sequência ao Code Review.`;
+
+      await tagTaskMutation.mutateAsync({ taskId, tag: 'cr-front-end-corrigir' });
+      await updateStatusMutation.mutateAsync({ taskId, status: 'em correção' });
+      await postCommentMutation.mutateAsync({ taskId, commentText });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['mrs'] });
+    },
+  });
+}
+

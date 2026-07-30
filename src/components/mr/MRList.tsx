@@ -1,8 +1,9 @@
 import React from 'react';
 import { useTaskMRs } from '../../hooks/entities/useMRs';
+import { useReturnToCorrectionForConflict } from '../../hooks/entities/useCRActions';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getMRProjectName, isFrontendMR } from '../../utils/mrUtils';
-import { GitPullRequest, GitBranch, CheckCircle2, Clock, XCircle, ExternalLink, FileCode } from 'lucide-react';
+import { GitPullRequest, GitBranch, CheckCircle2, Clock, XCircle, ExternalLink, FileCode, AlertTriangle, RotateCcw } from 'lucide-react';
 
 interface MRListProps {
   taskId: string;
@@ -11,6 +12,7 @@ interface MRListProps {
 export const MRList: React.FC<MRListProps> = ({ taskId }) => {
   const { mrs, isLoading, isError } = useTaskMRs(taskId);
   const { mrId, setMrId } = useTaskUrlParams();
+  const returnToCorrectionMutation = useReturnToCorrectionForConflict();
 
   if (isLoading) {
     return (
@@ -45,6 +47,7 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
         const isSelected = Boolean(mrId) && mrId !== 'undefined' && mrId === currentIidStr;
         const projectName = getMRProjectName(mr);
         const isFrontend = isFrontendMR(mr);
+        const hasConflict = Boolean(mr.has_conflicts) || mr.merge_status === 'cannot_be_merged' || mr.detailed_merge_status === 'conflict';
 
         return (
           <div
@@ -55,6 +58,8 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
                 ? isFrontend
                   ? 'bg-blue-950/60 border-blue-500 shadow-md shadow-blue-500/20 ring-1 ring-blue-500/50'
                   : 'bg-purple-950/70 border-purple-500 shadow-md shadow-purple-500/25 ring-1 ring-purple-500/50'
+                : hasConflict
+                ? 'bg-rose-950/20 border-rose-900/60 hover:border-rose-700 hover:bg-rose-950/40 shadow-sm'
                 : isFrontend
                 ? 'bg-slate-900 border-slate-800 hover:border-slate-700 hover:bg-slate-800/60'
                 : 'bg-purple-950/30 border-purple-800/60 hover:border-purple-600/80 hover:bg-purple-950/50 shadow-sm'
@@ -64,11 +69,32 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
                 <GitPullRequest
-                  className={`w-4 h-4 shrink-0 ${isFrontend ? 'text-blue-400' : 'text-purple-400'}`}
+                  className={`w-4 h-4 shrink-0 ${hasConflict ? 'text-rose-400' : isFrontend ? 'text-blue-400' : 'text-purple-400'}`}
                 />
                 <span className="font-semibold text-xs text-slate-100">{mr.title}</span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {hasConflict && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      returnToCorrectionMutation.mutate({
+                        taskId,
+                        mrIid: currentIid,
+                        mrTitle: mr.title,
+                        targetBranch: mr.target_branch,
+                      });
+                    }}
+                    disabled={returnToCorrectionMutation.isPending}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-600 text-white transition-colors shadow-sm disabled:opacity-50"
+                    title="Retornar para correção enviando mensagem explicativa de conflito"
+                    data-testid={`mr-return-conflict-btn-${currentIid}`}
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{returnToCorrectionMutation.isPending ? 'Enviando...' : 'Retornar (Conflito)'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -105,6 +131,17 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-slate-400">
+              {/* Conflict Badge */}
+              {hasConflict && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-950/90 text-rose-300 border border-rose-700/80 uppercase tracking-wider animate-pulse"
+                  data-testid={`mr-conflict-badge-${currentIid}`}
+                  title="O Merge Request possui conflitos de merge com a branch de destino"
+                >
+                  <AlertTriangle className="w-3 h-3 text-rose-400" /> Conflito de Merge
+                </span>
+              )}
+
               {/* Repo / Project Badge */}
               <span
                 className={`px-2 py-0.5 rounded text-[10px] font-mono font-medium border ${
@@ -203,3 +240,4 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
     </div>
   );
 };
+

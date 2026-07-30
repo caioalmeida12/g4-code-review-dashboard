@@ -269,4 +269,107 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
     expect(screen.getByText(/Atenção: A pipeline deste MR falhou!/i)).toBeInTheDocument();
     expect(screen.getByText(/Tarefa Mista \(Front-end & Back-end\)/i)).toBeInTheDocument();
   });
+
+  it('deve exibir o banner de aviso de conflito de merge e o botão de devolução direta por conflito', async () => {
+    server.use(
+      http.get('*/api/clickup/tasks', () => {
+        return HttpResponse.json([
+          {
+            id: 'conflict-task',
+            custom_id: 'CONF-001',
+            name: 'Fix: ajuste com conflito',
+            description: 'MR: https://gitlab.g4.com/front/flex-case/-/merge_requests/401',
+            status: { status: 'code review', color: '#ffaa00', type: 'custom' },
+            tags: [{ name: 'front-end', tag_fg: '#ffffff', tag_bg: '#1890ff' }],
+            url: 'https://app.clickup.com/t/conflict-task',
+            mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/401'],
+          },
+        ]);
+      }),
+      http.get('*/api/gitlab/tasks/conflict-task/mrs', () => {
+        return HttpResponse.json([
+          {
+            id: 401,
+            iid: 401,
+            project_id: 42,
+            title: 'Fix: ajuste com conflito',
+            description: '',
+            state: 'opened',
+            web_url: 'https://gitlab.g4.com/-/merge_requests/401',
+            source_branch: 'fix/conflito',
+            target_branch: 'master',
+            has_conflicts: true,
+            merge_status: 'cannot_be_merged',
+            author: { name: 'Dev', username: 'dev' },
+          },
+        ]);
+      })
+    );
+
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="conflict-task"
+        taskCustomId="CONF-001"
+        mrIid={401}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('conflict-warning-banner')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/possui conflitos de merge com a branch de destino/i)).toBeInTheDocument();
+    expect(screen.getByTestId('quick-return-conflict-btn')).toBeInTheDocument();
+  });
+
+  it('deve permitir incluir um comentário no ClickUp no ato de aprovar ou retornar uma tarefa', async () => {
+    const user = userEvent.setup();
+    const handleClose = vi.fn();
+    const handleSuccess = vi.fn();
+    let commentReceived: string | null = null;
+
+    server.use(
+      http.post('*/api/clickup/tasks/:taskId/comments', async ({ request }) => {
+        const body: any = await request.json();
+        commentReceived = body.commentText;
+        return HttpResponse.json({ success: true });
+      })
+    );
+
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        mode="reject"
+        taskId="86851abc1"
+        taskCustomId="FLEX-101"
+        onClose={handleClose}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    expect(screen.getByTestId('add-comment-checkbox')).toBeChecked();
+    expect(screen.getByTestId('modal-comment-textarea')).toBeInTheDocument();
+
+    // Altera o comentário
+    const textarea = screen.getByTestId('modal-comment-textarea');
+    await user.clear(textarea);
+    await user.type(textarea, 'Necessário ajustar testes unitários antes do merge');
+
+    await user.click(screen.getByTestId('confirm-reject-btn'));
+
+    await waitFor(() => {
+      expect(commentReceived).toBe('Necessário ajustar testes unitários antes do merge');
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClose).toHaveBeenCalled();
+    });
+  });
 });

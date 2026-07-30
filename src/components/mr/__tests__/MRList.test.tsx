@@ -80,4 +80,40 @@ describe('MRList Component', () => {
     const backEndCard = screen.getByTestId('mr-item-202');
     expect(backEndCard.className).toContain('border-purple-800');
   });
+
+  it('deve exibir badge e botão de retorno para correção quando o MR tiver conflito de merge', async () => {
+    const mockConflictMR: GitLabMR[] = [
+      {
+        id: 303,
+        iid: 303,
+        project_path: 'desenvolvimento/flex-case-front-end',
+        title: 'Feat: funcionalidade com conflito',
+        description: '',
+        state: 'opened',
+        web_url: 'https://gitlab.com/desenvolvimento/flex-case-front-end/-/merge_requests/303',
+        source_branch: 'feat/conflito',
+        target_branch: 'main',
+        has_conflicts: true,
+        merge_status: 'cannot_be_merged',
+        author: { name: 'Dev Front', username: 'dev.front' },
+      },
+    ];
+
+    vi.spyOn(useMRsModule, 'useTaskMRs').mockReturnValue({
+      mrs: mockConflictMR,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    });
+
+    const Wrapper = createTestWrapper('?taskId=task-conflict');
+    render(<MRList taskId="task-conflict" />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mr-list')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('mr-conflict-badge-303')).toHaveTextContent('Conflito de Merge');
+    expect(screen.getByTestId('mr-return-conflict-btn-303')).toHaveTextContent('Retornar (Conflito)');
+  });
 });

@@ -258,6 +258,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               mrIid={numericMrIid}
               projectPath={selectedMr?.project_path}
               webUrl={taskMrs.find((m) => m.iid === numericMrIid)?.web_url}
+              hasConflict={Boolean(
+                selectedMr?.has_conflicts ||
+                  selectedMr?.merge_status === 'cannot_be_merged' ||
+                  selectedMr?.detailed_merge_status === 'conflict'
+              )}
+              taskId={selectedTask.id}
+              targetBranch={selectedMr?.target_branch}
+              mrTitle={selectedMr?.title}
             />
           </div>
         ) : activeTab === 'pipeline' && numericMrIid ? (

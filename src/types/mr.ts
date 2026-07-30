@@ -47,6 +47,9 @@ export interface GitLabMR {
   web_url: string;
   source_branch: string;
   target_branch: string;
+  has_conflicts?: boolean;
+  merge_status?: string;
+  detailed_merge_status?: string;
   author: {
     name: string;
     username: string;

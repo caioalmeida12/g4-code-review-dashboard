@@ -509,7 +509,7 @@ export function crDevServerPlugin(): PluginOption {
           const status = res.statusCode || 200;
           const statusColor = status >= 400 ? '\x1b[31m' : '\x1b[32m';
           console.log(`\x1b[36m✅ [API PROXY RESPONSE]\x1b[0m ${method} ${req.url} -> ${statusColor}${status}\x1b[0m (${duration}ms)\n`);
-          return originalEnd.apply(res, args);
+          return (originalEnd as any).apply(res, args);
         };
 
         try {
@@ -634,6 +634,10 @@ export function crDevServerPlugin(): PluginOption {
                   }
                 : undefined;
 
+              const hasConflicts =
+                mrDetails?.has_conflicts ??
+                (mrDetails?.merge_status === 'cannot_be_merged' || mrDetails?.detailed_merge_status === 'conflict' || false);
+
               mrs.push({
                 id: Number(mrIid),
                 iid: Number(mrIid),
@@ -644,6 +648,9 @@ export function crDevServerPlugin(): PluginOption {
                 web_url: mrDetails?.web_url || mr.url,
                 pipeline_status: rawPipeline?.status || null,
                 pipeline: pipelineData,
+                has_conflicts: Boolean(hasConflicts),
+                merge_status: mrDetails?.merge_status || (hasConflicts ? 'cannot_be_merged' : 'can_be_merged'),
+                detailed_merge_status: mrDetails?.detailed_merge_status || (hasConflicts ? 'conflict' : 'mergeable'),
                 diff_stats: {
                   additions: diffStats.additions,
                   deletions: diffStats.deletions,

@@ -6,6 +6,7 @@ import {
   useMRViewedFiles,
   useToggleMRFileViewed,
 } from '../../hooks/entities/useMRs';
+import { useReturnToCorrectionForConflict } from '../../hooks/entities/useCRActions';
 import { InlineCommentForm } from './InlineCommentForm';
 import type { CommentFormData } from './InlineCommentForm';
 import {
@@ -27,6 +28,8 @@ import {
   Circle,
   ExternalLink,
   GitPullRequest,
+  AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
 import type { MRFileDiff } from '../../types/mr';
 
@@ -34,6 +37,10 @@ interface MRDiffViewerProps {
   mrIid: number;
   projectPath?: string;
   webUrl?: string;
+  hasConflict?: boolean;
+  taskId?: string;
+  targetBranch?: string;
+  mrTitle?: string;
 }
 
 export interface ParsedDiffLine {
@@ -370,12 +377,21 @@ const TreeNodeItem: React.FC<{
   );
 };
 
-export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({ mrIid, projectPath, webUrl }) => {
+export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
+  mrIid,
+  projectPath,
+  webUrl,
+  hasConflict,
+  taskId,
+  targetBranch,
+  mrTitle,
+}) => {
   const { diffs, isLoading, isError } = useMRDiffs(mrIid, projectPath);
   const { comments: gitlabComments } = useMRComments(mrIid, projectPath);
   const { viewedFiles } = useMRViewedFiles(mrIid, projectPath);
   const toggleViewedMutation = useToggleMRFileViewed();
   const addCommentMutation = useAddMRComment();
+  const returnToCorrectionMutation = useReturnToCorrectionForConflict();
 
   const targetMrUrl =
     webUrl ||
@@ -551,11 +567,45 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({ mrIid, projectPath, 
 
   return (
     <div
-      className="h-full flex flex-row bg-slate-900 border border-slate-800 rounded-lg overflow-hidden"
+      className="h-full flex flex-col bg-slate-900 border border-slate-800 rounded-lg overflow-hidden"
       data-testid="mr-diff-viewer"
     >
-      {/* Vertical File Tree Sidebar */}
-      <div className="w-72 border-r border-slate-800 flex flex-col bg-slate-950/70 shrink-0 select-none">
+      {hasConflict && (
+        <div
+          className="p-3 bg-rose-950/80 border-b border-rose-800 flex items-center justify-between gap-3 text-rose-200 text-xs shrink-0"
+          data-testid="diff-conflict-banner"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
+            <span>
+              Atenção: Este Merge Request possui conflitos de merge com a branch de destino
+              {targetBranch ? ` (${targetBranch})` : ''}!
+            </span>
+          </div>
+          {taskId && (
+            <button
+              type="button"
+              onClick={() =>
+                returnToCorrectionMutation.mutate({
+                  taskId,
+                  mrIid,
+                  mrTitle,
+                  targetBranch,
+                })
+              }
+              disabled={returnToCorrectionMutation.isPending}
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow transition-colors shrink-0 disabled:opacity-50"
+              data-testid="diff-return-conflict-btn"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{returnToCorrectionMutation.isPending ? 'Enviando...' : 'Retornar para Correção (Conflito)'}</span>
+            </button>
+          )}
+        </div>
+      )}
+      <div className="flex-1 flex flex-row overflow-hidden">
+        {/* Vertical File Tree Sidebar */}
+        <div className="w-72 border-r border-slate-800 flex flex-col bg-slate-950/70 shrink-0 select-none">
         {/* Sidebar Header */}
         <div className="p-3 border-b border-slate-800 bg-slate-950/90 flex flex-col gap-2">
           <div className="flex items-center justify-between">
@@ -808,5 +858,6 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({ mrIid, projectPath, 
         </div>
       </div>
     </div>
+  </div>
   );
 };

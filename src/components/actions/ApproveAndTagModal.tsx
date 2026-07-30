@@ -3,11 +3,13 @@ import {
   useApproveMR,
   useTagTask,
   useUpdateTaskStatus,
+  usePostClickUpComment,
   useReturnToCorrectionForPipeline,
+  useReturnToCorrectionForConflict,
 } from '../../hooks/entities/useCRActions';
 import { useTaskMRs, useMRPipeline } from '../../hooks/entities/useMRs';
 import { useTasks } from '../../hooks/entities/useTasks';
-import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers } from 'lucide-react';
+import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers, MessageSquare } from 'lucide-react';
 
 interface ApproveAndTagModalProps {
   isOpen: boolean;
@@ -33,6 +35,8 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const [addTag, setAddTag] = useState(true);
   const [selectedTag, setSelectedTag] = useState(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
   const [targetStatus, setTargetStatus] = useState(isReject ? 'em correção' : 'qa');
+  const [addComment, setAddComment] = useState(isReject);
+  const [commentText, setCommentText] = useState(isReject ? 'Tarefa enviada para correção no Code Review.' : '');
   const [confirmUnfinishedPipeline, setConfirmUnfinishedPipeline] = useState(false);
   const [confirmMissingBackend, setConfirmMissingBackend] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -78,6 +82,8 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   useEffect(() => {
     setApproveMr(!isReject);
     setSelectedTag(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
+    setAddComment(isReject);
+    setCommentText(isReject ? 'Tarefa enviada para correção no Code Review.' : '');
     if (!isReject && needsBackendOk) {
       setTargetStatus('code review');
     } else {
@@ -95,10 +101,18 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const isSubmitBlocked = isMRsLoading || isPipelineDataLoading;
   const needsBackendConfirmation = isMovingToQA && needsBackendOk;
 
+  const targetMrHasConflict = Boolean(
+    targetMr?.has_conflicts ||
+      targetMr?.merge_status === 'cannot_be_merged' ||
+      targetMr?.detailed_merge_status === 'conflict'
+  );
+
   const approveMRMutation = useApproveMR();
   const tagTaskMutation = useTagTask();
   const updateStatusMutation = useUpdateTaskStatus();
+  const postCommentMutation = usePostClickUpComment();
   const returnToCorrectionMutation = useReturnToCorrectionForPipeline();
+  const returnToCorrectionForConflictMutation = useReturnToCorrectionForConflict();
 
   if (!isOpen) return null;
 
@@ -108,12 +122,32 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
     try {
       await returnToCorrectionMutation.mutateAsync({
         taskId,
-        comment: 'Corrigir pipeline front-end',
+        comment: addComment && commentText.trim() ? commentText.trim() : 'Corrigir pipeline front-end',
       });
       onSuccess();
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Erro ao retornar tarefa para correção');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleQuickReturnToConflictCorrection = async () => {
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    try {
+      await returnToCorrectionForConflictMutation.mutateAsync({
+        taskId,
+        mrIid: targetMr?.iid || mrIid,
+        mrTitle: targetMr?.title,
+        targetBranch: targetMr?.target_branch,
+        comment: addComment && commentText.trim() ? commentText.trim() : undefined,
+      });
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao retornar tarefa para correção por conflito');
     } finally {
       setIsSubmitting(false);
     }
@@ -131,6 +165,13 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
       if (addTag && selectedTag) {
         await tagTaskMutation.mutateAsync({ taskId, tag: selectedTag });
+      }
+
+      if (addComment && commentText.trim()) {
+        await postCommentMutation.mutateAsync({
+          taskId,
+          commentText: commentText.trim(),
+        });
       }
 
       await updateStatusMutation.mutateAsync({ taskId, status: targetStatus });
@@ -233,6 +274,35 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 </div>
               )}
             </div>
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={addComment}
+                  onChange={(e) => setAddComment(e.target.checked)}
+                  className="rounded border-slate-700 text-purple-600 focus:ring-purple-500 bg-slate-900 w-4 h-4"
+                  data-testid="add-comment-checkbox"
+                />
+                <div className="flex items-center gap-2 text-slate-200 font-medium">
+                  <MessageSquare className="w-3.5 h-3.5 text-purple-400" />
+                  <span>Adicionar Comentário no ClickUp</span>
+                </div>
+              </label>
+
+              {addComment && (
+                <div className="ml-7">
+                  <textarea
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="Escreva um comentário explicativo para incluir na tarefa do ClickUp..."
+                    rows={3}
+                    className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-slate-200 text-xs focus:outline-none focus:border-purple-500 font-sans resize-y"
+                    data-testid="modal-comment-textarea"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Status Selection */}
@@ -252,6 +322,37 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
               <option value="code review">Code Review (Manter)</option>
             </select>
           </div>
+
+          {/* Merge Conflict Warning Banner */}
+          {targetMrHasConflict && (
+            <div
+              className="p-3.5 rounded-lg border bg-rose-950/80 border-rose-800/90 text-rose-200 flex flex-col gap-2"
+              data-testid="conflict-warning-banner"
+            >
+              <div className="flex items-center gap-2 font-semibold text-xs text-rose-300">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
+                <span>
+                  Atenção: O Merge Request {targetMr ? `!${targetMr.iid}` : ''} possui conflitos de merge com a branch de destino ({targetMr?.target_branch || 'target'})!
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300">
+                Não é possível realizar o merge automaticamente no GitLab até que os conflitos de código sejam resolvidos.
+              </p>
+              <div className="pt-2 mt-1 border-t border-rose-900/80 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-rose-300 font-medium">Devolver para correção com mensagem explicativa:</span>
+                <button
+                  type="button"
+                  onClick={handleQuickReturnToConflictCorrection}
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow transition-colors disabled:opacity-50"
+                  data-testid="quick-return-conflict-btn"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retornar para Correção ("Conflito de Merge")</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Pipeline Warning & Required Confirmation */}
           {showPipelineWarning && (

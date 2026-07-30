@@ -126,6 +126,32 @@ describe('MRDiffViewer Component (Slice 3)', () => {
       expect(screen.getByText('100% concluído')).toBeInTheDocument();
     });
   });
+
+  it('deve exibir banner de alerta e botão de devolução por conflito quando hasConflict for true', async () => {
+    const Wrapper = createTestWrapper();
+    render(
+      <MRDiffViewer
+        mrIid={101}
+        hasConflict={true}
+        taskId="task-conflict"
+        targetBranch="main"
+        mrTitle="MR com conflito"
+      />,
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mr-diff-viewer')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('diff-conflict-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('diff-conflict-banner')).toHaveTextContent(
+      'Atenção: Este Merge Request possui conflitos de merge com a branch de destino (main)!'
+    );
+    expect(screen.getByTestId('diff-return-conflict-btn')).toHaveTextContent(
+      'Retornar para Correção (Conflito)'
+    );
+  });
 });
 
 
