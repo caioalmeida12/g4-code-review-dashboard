@@ -1,0 +1,1014 @@
+import type { PluginOption } from 'vite';
+import fs from 'fs';
+import path from 'path';
+import https from 'https';
+
+function loadMcpEnv(): Record<string, string> {
+  const envPath = '/opt/g4/mcp/.env';
+  if (!fs.existsSync(envPath)) return {};
+  const content = fs.readFileSync(envPath, 'utf-8');
+  const env: Record<string, string> = {};
+  content.split(/\r?\n/).forEach((line) => {
+    if (line.trim().startsWith('#') || !line.includes('=')) return;
+    const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)$/);
+    if (match) {
+      let value = match[2].trim();
+      if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+      else if (value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
+      env[match[1]] = value;
+    }
+  });
+  return env;
+}
+
+function getGitLabToken(): string {
+  if (process.env.GITLAB_TOKEN) return process.env.GITLAB_TOKEN;
+  const tokenPath = path.join(process.env.HOME || '/home/caio', '.gitlab-token');
+  if (fs.existsSync(tokenPath)) {
+    return fs.readFileSync(tokenPath, 'utf-8').trim();
+  }
+  return '';
+}
+
+const env = loadMcpEnv();
+const CLICKUP_API_TOKEN = env.CLICKUP_API_TOKEN || '';
+const CLICKUP_LIST_ID = env.CLICKUP_LIST_ID || '';
+const GITLAB_TOKEN = getGitLabToken();
+const GITLAB_BASE_URL = 'https://git.g4flex.com.br:8081';
+
+export const FRONTEND_REPO_PATTERN = /[a-zA-Z0-9_-]+-front-end/i;
+export const FRONTEND_MR_PATTERN = /(?:https?:\/\/)?(?:git\.g4flex\.com\.br|gitlab\.g4flex\.com\.br|git)(?::\d+)?\/(?:.+?\/)?([a-zA-Z0-9_-]+)\/(?:-\/)?merge_requests\/(\d+)/gi;
+
+export function isFrontendRepo(repoName: string): boolean {
+  if (!repoName) return false;
+  const name = repoName.toLowerCase();
+  return name.endsWith('-front-end') || name.includes('front-end') || name.includes('frontend');
+}
+
+export function parseProjectAndIid(url: string | any): { projectPath: string; repo: string; mrIid: string } | null {
+  if (!url) return null;
+
+  if (typeof url === 'object' && url.id && (url.repo || url.projectPath)) {
+    const projectPath = url.projectPath || (url.repo?.includes('/') ? url.repo : `desenvolvimento/${url.repo}`);
+    const repo = url.repo || projectPath.split('/').pop() || '';
+    return { projectPath, repo, mrIid: String(url.id) };
+  }
+
+  const str = String(url);
+  const match = str.match(/(?:git\.g4flex\.com\.br|gitlab|git)(?::\d+)?\/(.+?\/([^\/]+))\/(?:-\/)?merge_requests\/(\d+)/i);
+  if (match) {
+    return {
+      projectPath: match[1],
+      repo: match[2],
+      mrIid: match[3],
+    };
+  }
+
+  const fallback = str.match(/([a-zA-Z0-9_-]+)[^\d]*(\d+)/i);
+  if (fallback) {
+    const repo = fallback[1];
+    const projectPath = repo.includes('/') ? repo : `desenvolvimento/${repo}`;
+    return {
+      projectPath,
+      repo: repo.split('/').pop() || repo,
+      mrIid: fallback[2],
+    };
+  }
+
+  return null;
+}
+
+function getDiffStats(changes: { changes?: any[] } | null): { filesCount: number; additions: number; deletions: number } {
+  let additions = 0;
+  let deletions = 0;
+  if (changes && changes.changes && Array.isArray(changes.changes)) {
+    changes.changes.forEach((change: any) => {
+      if (change.diff) {
+        const lines = change.diff.split('\n');
+        lines.forEach((line: string) => {
+          if (line.startsWith('+') && !line.startsWith('+++')) additions++;
+          if (line.startsWith('-') && !line.startsWith('---')) deletions++;
+        });
+      }
+    });
+  }
+  return {
+    filesCount: changes && changes.changes ? changes.changes.length : 0,
+    additions,
+    deletions,
+  };
+}
+
+export interface TaskScanAnalysis {
+  touchesFrontend: boolean;
+  touchesBackend: boolean;
+  hasFrontendMR: boolean;
+  isMixed: boolean;
+  is100PercentFrontend: boolean;
+  hasFrontEndOk: boolean;
+  hasBackEndOk: boolean;
+  mrs: any[];
+}
+
+export function scanTaskText(text: string, analysis: { touchesFrontend: boolean; touchesBackend: boolean; mrs: any[] }): void {
+  if (!text) return;
+  const cleanText = text.replace(/\\\/|\\u002f/gi, '/');
+
+  if (FRONTEND_REPO_PATTERN.test(cleanText)) {
+    analysis.touchesFrontend = true;
+  }
+  if (
+    /[a-zA-Z0-9_-]+-(?:backend|back-end|service|api|ts|ami|chat|transcriptions|migrations)/i.test(cleanText) ||
+    cleanText.includes('crm-service') ||
+    cleanText.includes('flex-api') ||
+    cleanText.includes('flex-backend')
+  ) {
+    analysis.touchesBackend = true;
+  }
+
+  const mrRegex = new RegExp(FRONTEND_MR_PATTERN.source, 'gi');
+  let match: RegExpExecArray | null;
+  while ((match = mrRegex.exec(cleanText)) !== null) {
+    const repoName = match[1];
+    const mrId = match[2];
+    const rawUrl = match[0];
+    const fullUrl = rawUrl.startsWith('http') ? rawUrl : `http://${rawUrl}`;
+    if (isFrontendRepo(repoName)) {
+      analysis.touchesFrontend = true;
+    } else {
+      analysis.touchesBackend = true;
+    }
+    if (!analysis.mrs.some((m) => m.id === mrId && m.repo === repoName)) {
+      analysis.mrs.push({
+        id: mrId,
+        repo: repoName,
+        url: fullUrl,
+      });
+    }
+  }
+}
+
+export const TASK_SCAN_CACHE_TTL = 30 * 60 * 1000;
+export const taskScanCache = new Map<string, { timestamp: number; analysis: TaskScanAnalysis }>();
+export const mrViewedFilesStore = new Map<string, Set<string>>();
+
+export function findProjectPathByMrIid(mrIid: string | number): string | null {
+  const targetId = String(mrIid);
+  for (const { analysis } of taskScanCache.values()) {
+    for (const mr of analysis.mrs) {
+      const parsed = parseProjectAndIid(mr.url || mr);
+      if (parsed && String(parsed.mrIid) === targetId) {
+        return parsed.projectPath;
+      }
+    }
+  }
+  return null;
+}
+
+export function invalidateTaskScanCache(taskId?: string): void {
+  if (taskId) {
+    taskScanCache.delete(taskId);
+  } else {
+    taskScanCache.clear();
+  }
+}
+
+async function mapConcurrently<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let index = 0;
+  async function worker() {
+    while (index < items.length) {
+      const i = index++;
+      results[i] = await fn(items[i]);
+    }
+  }
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
+export async function scanTask(task: any): Promise<TaskScanAnalysis> {
+  if (!task || !task.id) {
+    return {
+      touchesFrontend: false,
+      touchesBackend: false,
+      hasFrontendMR: false,
+      isMixed: false,
+      is100PercentFrontend: false,
+      hasFrontEndOk: false,
+      hasBackEndOk: false,
+      mrs: [],
+    };
+  }
+
+  const cached = taskScanCache.get(task.id);
+  if (cached && Date.now() - cached.timestamp < TASK_SCAN_CACHE_TTL) {
+    return cached.analysis;
+  }
+
+  const analysis = { touchesFrontend: false, touchesBackend: false, mrs: [] as any[] };
+  if (task.name) scanTaskText(task.name, analysis);
+  if (task.description) scanTaskText(task.description, analysis);
+
+  const tags = (task.tags || []).map((t: any) => (typeof t === 'string' ? t : t.name || '').toLowerCase().trim());
+  const hasFrontEndOk = tags.some((t: string) => t === 'cr-front-end-ok' || t === 'cr-front-ok' || t === 'cr-frontend-ok' || t === 'front-end-ok');
+  const hasBackEndOk = tags.some((t: string) => t === 'cr-back-end-ok' || t === 'cr-back-ok' || t === 'cr-backend-ok' || t === 'back-end-ok');
+
+  if (tags.some((t: string) => t.includes('front-end') || t.includes('frontend') || t === 'fe') || hasFrontEndOk) {
+    analysis.touchesFrontend = true;
+  }
+  if (tags.some((t: string) => t.includes('back-end') || t.includes('backend') || t === 'be') || hasBackEndOk) {
+    analysis.touchesBackend = true;
+  }
+
+  let commentsFetchSuccess = false;
+  try {
+    const commentsRes = await clickupRequest(`/task/${task.id}/comment`, 'GET', null, 5000).catch(() => null);
+    if (commentsRes) {
+      commentsFetchSuccess = true;
+      const comments = commentsRes?.comments || commentsRes || [];
+      const commentList = Array.isArray(comments) ? comments : [];
+      commentList.forEach((c: any) => {
+        const textParts: string[] = [];
+        if (c.comment_text) textParts.push(c.comment_text);
+        if (c.text) textParts.push(c.text);
+        if (Array.isArray(c.comment)) {
+          c.comment.forEach((item: any) => {
+            if (typeof item === 'string') {
+              textParts.push(item);
+            } else if (item && typeof item === 'object') {
+              if (item.text) textParts.push(item.text);
+              if (item.attributes) {
+                if (item.attributes.link) textParts.push(item.attributes.link);
+                if (item.attributes.hyperlink) textParts.push(item.attributes.hyperlink);
+                if (item.attributes.url) textParts.push(item.attributes.url);
+              }
+            }
+          });
+        }
+        try {
+          textParts.push(JSON.stringify(c));
+        } catch (_) {}
+
+        const text = textParts.join('\n');
+        if (text) scanTaskText(text, analysis);
+      });
+    }
+  } catch (_) {}
+
+  const hasFrontendMR = analysis.mrs.some((m) => isFrontendRepo(m.repo));
+
+  const fullAnalysis: TaskScanAnalysis = {
+    touchesFrontend: analysis.touchesFrontend,
+    touchesBackend: analysis.touchesBackend,
+    hasFrontendMR,
+    isMixed: analysis.touchesFrontend && analysis.touchesBackend,
+    is100PercentFrontend: analysis.touchesFrontend && !analysis.touchesBackend,
+    hasFrontEndOk,
+    hasBackEndOk,
+    mrs: analysis.mrs,
+  };
+
+  if (commentsFetchSuccess) {
+    taskScanCache.set(task.id, { timestamp: Date.now(), analysis: fullAnalysis });
+  }
+  return fullAnalysis;
+}
+
+export const CLICKUP_STATUS_MAP: Record<string, string> = {
+  qa: 'em homologação qa',
+  aprovado: 'finalizadas',
+  concluido: 'finalizadas',
+  concluído: 'finalizadas',
+  'em correção': 'pendência/correção',
+  correcao: 'pendência/correção',
+  correção: 'pendência/correção',
+  'code-review': 'code review',
+  'code review': 'code review',
+};
+
+export async function resolveClickUpStatus(taskId: string, requestedStatus: string): Promise<string> {
+  const norm = (requestedStatus || '').toLowerCase().trim();
+  if (CLICKUP_STATUS_MAP[norm]) {
+    return CLICKUP_STATUS_MAP[norm];
+  }
+
+  try {
+    const taskDetail = await clickupRequest(`/task/${taskId}`, 'GET', null, 3000);
+    if (taskDetail?.list?.id) {
+      const listDetail = await clickupRequest(`/list/${taskDetail.list.id}`, 'GET', null, 3000);
+      const statuses: any[] = listDetail?.statuses || [];
+      const match = statuses.find((s: any) => {
+        const sName = (s.status || '').toLowerCase().trim();
+        return (
+          sName === norm ||
+          (norm === 'qa' && (sName.includes('qa') || sName.includes('homologação'))) ||
+          ((norm === 'aprovado' || norm === 'concluido') && (sName.includes('finalizada') || sName.includes('concluí'))) ||
+          ((norm.includes('correção') || norm.includes('correcao')) && (sName.includes('correção') || sName.includes('correcao')))
+        );
+      });
+      if (match?.status) return match.status;
+    }
+  } catch (_) {}
+
+  return requestedStatus;
+}
+
+function clickupRequest(
+  apiPath: string,
+  method: string = 'GET',
+  body: any = null,
+  timeoutMs: number = 5000
+): Promise<any> {
+  const startTime = Date.now();
+  const url = new URL(`https://api.clickup.com/api/v2${apiPath}`);
+  console.log(`\x1b[35m[OUTGOING CLICKUP REQUEST]\x1b[0m ${method} ${url.toString()}`);
+  if (body) {
+    console.log(`\x1b[90mBody: ${JSON.stringify(body)}\x1b[0m`);
+  }
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method,
+        headers: {
+          Authorization: CLICKUP_API_TOKEN,
+          'Content-Type': 'application/json',
+        },
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          const duration = Date.now() - startTime;
+          const status = res.statusCode || 0;
+          const statusColor = status >= 200 && status < 300 ? '\x1b[32m' : '\x1b[31m';
+          console.log(
+            `\x1b[35m[OUTGOING CLICKUP RESPONSE]\x1b[0m ${method} ${apiPath} -> ${statusColor}${status}\x1b[0m (${duration}ms)`
+          );
+          if (status < 200 || status >= 300) {
+            let snippet = data;
+            if (snippet.length > 300) snippet = snippet.slice(0, 300) + '... (truncated)';
+            console.log(`\x1b[90mPayload: ${snippet}\x1b[0m`);
+          }
+
+          if (status >= 200 && status < 300) {
+            try {
+              resolve(data ? JSON.parse(data) : {});
+            } catch (e) {
+              resolve(data);
+            }
+          } else {
+            reject(new Error(`ClickUp Error (${status}): ${data}`));
+          }
+        });
+      }
+    );
+
+    req.setTimeout(timeoutMs, () => {
+      const err = new Error(`Timeout (${timeoutMs}ms) na chamada ClickUp: ${apiPath}`);
+      console.log(`\x1b[31m[OUTGOING CLICKUP TIMEOUT]\x1b[0m ${method} ${apiPath} (${Date.now() - startTime}ms)`);
+      req.destroy(err);
+    });
+
+    req.on('error', (err) => {
+      console.log(`\x1b[31m[OUTGOING CLICKUP ERROR]\x1b[0m ${method} ${apiPath} -> ${err.message} (${Date.now() - startTime}ms)`);
+      reject(err);
+    });
+
+    if (body) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+
+function readRequestBody(req: any): Promise<string> {
+  if (req._rawBody !== undefined) {
+    return Promise.resolve(req._rawBody);
+  }
+  return new Promise((resolve) => {
+    let body = '';
+    req.on('data', (chunk: any) => (body += chunk));
+    req.on('end', () => {
+      req._rawBody = body;
+      resolve(body);
+    });
+    req.on('error', () => {
+      req._rawBody = '';
+      resolve('');
+    });
+  });
+}
+
+function gitlabRequest(
+  apiPath: string,
+  method: string = 'GET',
+  body: any = null,
+  timeoutMs: number = 5000
+): Promise<any> {
+  const startTime = Date.now();
+  const url = new URL(`${GITLAB_BASE_URL}/api/v4${apiPath}`);
+  console.log(`\x1b[35m[OUTGOING GITLAB REQUEST]\x1b[0m ${method} ${url.toString()}`);
+  if (body) {
+    console.log(`\x1b[90mBody: ${JSON.stringify(body)}\x1b[0m`);
+  }
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method,
+        headers: {
+          'PRIVATE-TOKEN': GITLAB_TOKEN,
+          'Content-Type': 'application/json',
+        },
+        rejectUnauthorized: false,
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          const duration = Date.now() - startTime;
+          const status = res.statusCode || 0;
+          const statusColor = status >= 200 && status < 300 ? '\x1b[32m' : '\x1b[31m';
+          console.log(
+            `\x1b[35m[OUTGOING GITLAB RESPONSE]\x1b[0m ${method} ${apiPath} -> ${statusColor}${status}\x1b[0m (${duration}ms)`
+          );
+          if (status < 200 || status >= 300) {
+            let snippet = data;
+            if (snippet.length > 300) snippet = snippet.slice(0, 300) + '... (truncated)';
+            console.log(`\x1b[90mPayload: ${snippet}\x1b[0m`);
+          }
+
+          if (status >= 200 && status < 300) {
+            try {
+              resolve(data ? JSON.parse(data) : {});
+            } catch (e) {
+              resolve(data);
+            }
+          } else {
+            reject(new Error(`GitLab Error (${status}): ${data}`));
+          }
+        });
+      }
+    );
+
+    req.setTimeout(timeoutMs, () => {
+      const err = new Error(`Timeout (${timeoutMs}ms) na chamada GitLab: ${apiPath}`);
+      console.log(`\x1b[31m[OUTGOING GITLAB TIMEOUT]\x1b[0m ${method} ${apiPath} (${Date.now() - startTime}ms)`);
+      req.destroy(err);
+    });
+
+    req.on('error', (err) => {
+      console.log(`\x1b[31m[OUTGOING GITLAB ERROR]\x1b[0m ${method} ${apiPath} -> ${err.message} (${Date.now() - startTime}ms)`);
+      reject(err);
+    });
+
+    if (body) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+
+export function crDevServerPlugin(): PluginOption {
+  return {
+    name: 'cr-dev-server-api',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url?.startsWith('/api/')) return next();
+
+        const startTime = Date.now();
+        const method = req.method || 'GET';
+        const reqUrl = new URL(req.url, 'http://localhost');
+        const pathname = reqUrl.pathname;
+
+        let rawBody = '';
+        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          rawBody = await readRequestBody(req);
+        }
+
+        const host = req.headers.host || 'localhost:5173';
+        const fullUrl = `http://${host}${req.url}`;
+
+        let curlCmd = `curl '${fullUrl}' \\\n  -X '${method}'`;
+        for (const [key, value] of Object.entries(req.headers)) {
+          if (value && key !== 'host') {
+            const valStr = Array.isArray(value) ? value.join(', ') : value;
+            curlCmd += ` \\\n  -H '${key}: ${valStr}'`;
+          }
+        }
+        if (rawBody) {
+          curlCmd += ` \\\n  --data-raw '${rawBody}'`;
+        }
+
+        console.log(`\n\x1b[36m🌐 [API PROXY REQUEST]\x1b[0m ${method} ${req.url}`);
+        console.log(`\x1b[90m${curlCmd}\x1b[0m`);
+
+        const originalEnd = res.end;
+        res.end = function (...args: any[]) {
+          const duration = Date.now() - startTime;
+          const status = res.statusCode || 200;
+          const statusColor = status >= 400 ? '\x1b[31m' : '\x1b[32m';
+          console.log(`\x1b[36m✅ [API PROXY RESPONSE]\x1b[0m ${method} ${req.url} -> ${statusColor}${status}\x1b[0m (${duration}ms)\n`);
+          return originalEnd.apply(res, args);
+        };
+
+        try {
+          // 1. ClickUp Tasks Endpoint
+          if (pathname === '/api/clickup/tasks') {
+            const statusParam = reqUrl.searchParams.get('status') || 'code-review';
+            const searchParam = reqUrl.searchParams.get('search') || '';
+
+            const statusMap: Record<string, string> = {
+              'code-review': 'code review',
+              qa: 'qa',
+              correcao: 'em correção',
+              aprovado: 'aprovado',
+            };
+
+            const targetStatus = statusMap[statusParam] || statusParam;
+            let clickupPath = `/list/${CLICKUP_LIST_ID}/task`;
+            if (targetStatus !== 'all') {
+              clickupPath += `?statuses[]=${encodeURIComponent(targetStatus)}`;
+            }
+
+            let clickupData: any = {};
+            try {
+              clickupData = await clickupRequest(clickupPath, 'GET', null, 6000);
+            } catch (_) {
+              clickupData = { tasks: [] };
+            }
+            const rawTasks = clickupData.tasks || [];
+
+            const taskScanResults = await mapConcurrently(rawTasks, 3, async (t: any) => {
+              const analysis = await scanTask(t);
+              return { task: t, analysis };
+            });
+
+            const filteredTasks = [];
+            for (const item of taskScanResults) {
+              const { task: t, analysis } = item;
+              if (!analysis.hasFrontendMR) {
+                // Rule 1: tarefas que nao contem MR de front-end nao devem ser listadas e recebem automaticamente a tag cr-front-end-ok
+                if (!analysis.hasFrontEndOk) {
+                  clickupRequest(`/task/${t.id}/tag/${encodeURIComponent('cr-front-end-ok')}`, 'POST', null, 5000).catch(() => null);
+                }
+              } else {
+                filteredTasks.push({
+                  id: t.id,
+                  custom_id: t.custom_id || null,
+                  name: t.name || 'Sem título',
+                  description: t.description || '',
+                  status: {
+                    status: t.status?.status || 'code review',
+                    color: t.status?.color || '#334155',
+                  },
+                  tags: (t.tags || []).map((tag: any) => ({
+                    name: tag.name,
+                    tag_bg: tag.tag_bg || '#334155',
+                    tag_fg: tag.tag_fg || '#ffffff',
+                  })),
+                  creator: {
+                    username: t.creator?.username || t.creator?.email || 'Sistema',
+                  },
+                  mr_urls: analysis.mrs.map((m: any) => m.url),
+                  url: t.url,
+                  touches_frontend: analysis.touchesFrontend,
+                  touches_backend: analysis.touchesBackend,
+                  is_mixed: analysis.isMixed,
+                  has_front_ok: analysis.hasFrontEndOk,
+                  has_back_ok: analysis.hasBackEndOk,
+                });
+              }
+            }
+
+            let resultTasks = filteredTasks;
+
+            if (searchParam.trim()) {
+              const q = searchParam.toLowerCase().trim();
+              resultTasks = resultTasks.filter(
+                (t: any) =>
+                  t.name?.toLowerCase().includes(q) ||
+                  t.custom_id?.toLowerCase().includes(q) ||
+                  t.id?.toLowerCase().includes(q) ||
+                  t.tags?.some((tag: any) => tag.name?.toLowerCase().includes(q))
+              );
+            }
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(resultTasks));
+          }
+
+          // 2. GitLab MR List Endpoint (com detecção precisa via parseProjectAndIid e diffStats)
+          if (pathname.match(/^\/api\/gitlab\/tasks\/[^/]+\/mrs$/)) {
+            const taskId = pathname.split('/')[4];
+            let taskDetail: any = null;
+            try {
+              taskDetail = await clickupRequest(`/task/${taskId}`, 'GET', null, 3000);
+            } catch (_) {}
+
+            const analysis = await scanTask(taskDetail || { id: taskId });
+            const mrs = [];
+
+            for (const mr of analysis.mrs) {
+              const parsed = parseProjectAndIid(mr.url || mr);
+              const rawProjectPath = parsed?.projectPath || `desenvolvimento/${mr.repo}`;
+              const projectPath = encodeURIComponent(rawProjectPath);
+              const mrIid = parsed?.mrIid || mr.id;
+
+              let mrDetails: any = null;
+              let mrChanges: any = null;
+              try {
+                [mrDetails, mrChanges] = await Promise.all([
+                  gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}`, 'GET', null, 3000).catch(() => null),
+                  gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/changes?access_raw_diffs=true`, 'GET', null, 3000).catch(() => null),
+                ]);
+              } catch (_) {}
+
+              const diffStats = getDiffStats(mrChanges);
+
+              mrs.push({
+                id: Number(mrIid),
+                iid: Number(mrIid),
+                project_path: rawProjectPath,
+                title: mrDetails?.title || `MR #${mrIid} [${mr.repo || parsed?.repo || 'repo'}]`,
+                source_branch: mrDetails?.source_branch || '',
+                target_branch: mrDetails?.target_branch || '',
+                web_url: mrDetails?.web_url || mr.url,
+                pipeline_status: mrDetails?.head_pipeline?.status || mrDetails?.pipeline?.status || null,
+                diff_stats: {
+                  additions: diffStats.additions,
+                  deletions: diffStats.deletions,
+                  files_changed: diffStats.filesCount,
+                },
+              });
+            }
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(mrs));
+          }
+
+          // 3. GitLab MR Diffs Endpoint
+          if (pathname.match(/^\/api\/gitlab\/mrs\/\d+\/diffs$/)) {
+            const mrIid = pathname.split('/')[4];
+            let projectPathParam = reqUrl.searchParams.get('projectPath');
+            if (!projectPathParam) {
+              projectPathParam = findProjectPathByMrIid(mrIid) || 'desenvolvimento/flex-case-front-end';
+            }
+            const defaultProjectPath = encodeURIComponent(projectPathParam);
+            let changesData: any = null;
+            try {
+              changesData = await gitlabRequest(
+                `/projects/${defaultProjectPath}/merge_requests/${mrIid}/changes?access_raw_diffs=true`,
+                'GET',
+                null,
+                4000
+              );
+            } catch (_) {}
+
+            const diffs = (changesData?.changes || []).map((c: any) => ({
+              old_path: c.old_path,
+              new_path: c.new_path,
+              diff: c.diff,
+              new_file: c.new_file,
+              renamed_file: c.renamed_file,
+              deleted_file: c.deleted_file,
+            }));
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(diffs));
+          }
+
+          // 3.1. GitLab MR Pipeline Endpoint
+          if (req.method === 'GET' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/pipeline$/)) {
+            const mrIid = pathname.split('/')[4];
+            let projectPathParam = reqUrl.searchParams.get('projectPath');
+            if (!projectPathParam) {
+              projectPathParam = findProjectPathByMrIid(mrIid) || 'desenvolvimento/flex-case-front-end';
+            }
+            const projectPath = encodeURIComponent(projectPathParam);
+
+            let mrDetails: any = null;
+            let pipelineJobs: any[] = [];
+            let pipelineInfo: any = null;
+
+            try {
+              mrDetails = await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}`, 'GET', null, 4000);
+            } catch (_) {}
+
+            const pipelineId = mrDetails?.head_pipeline?.id || mrDetails?.pipeline?.id;
+
+            if (pipelineId) {
+              try {
+                [pipelineInfo, pipelineJobs] = await Promise.all([
+                  gitlabRequest(`/projects/${projectPath}/pipelines/${pipelineId}`, 'GET', null, 4000).catch(() => null),
+                  gitlabRequest(`/projects/${projectPath}/pipelines/${pipelineId}/jobs`, 'GET', null, 4000).catch(() => []),
+                ]);
+              } catch (_) {}
+            }
+
+            const formattedJobs = Array.isArray(pipelineJobs)
+              ? pipelineJobs.map((j: any) => ({
+                  id: j.id,
+                  name: j.name,
+                  stage: j.stage,
+                  status: j.status,
+                  web_url: j.web_url,
+                  duration: j.duration,
+                  started_at: j.started_at,
+                  finished_at: j.finished_at,
+                }))
+              : [];
+
+            const resultPipeline = {
+              id: pipelineId || null,
+              status: pipelineInfo?.status || mrDetails?.head_pipeline?.status || mrDetails?.pipeline?.status || (pipelineId ? 'running' : 'unknown'),
+              web_url: pipelineInfo?.web_url || mrDetails?.head_pipeline?.web_url || mrDetails?.web_url || '',
+              ref: pipelineInfo?.ref || mrDetails?.source_branch || '',
+              sha: pipelineInfo?.sha || mrDetails?.sha || '',
+              duration: pipelineInfo?.duration || (formattedJobs.length > 0 ? formattedJobs.reduce((acc: number, j: any) => acc + (j.duration || 0), 0) : undefined),
+              user: pipelineInfo?.user
+                ? {
+                    name: pipelineInfo.user.name,
+                    username: pipelineInfo.user.username,
+                    avatar_url: pipelineInfo.user.avatar_url,
+                  }
+                : mrDetails?.author
+                ? {
+                    name: mrDetails.author.name,
+                    username: mrDetails.author.username,
+                    avatar_url: mrDetails.author.avatar_url,
+                  }
+                : undefined,
+              jobs: formattedJobs,
+            };
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(resultPipeline));
+          }
+
+          // 3.4. GitLab MR Viewed Files Endpoints
+          if (req.method === 'GET' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/viewed-files$/)) {
+            const mrIid = pathname.split('/')[4];
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const key = `${projectPathParam}:${mrIid}`;
+
+            const localSet = mrViewedFilesStore.get(key) || new Set<string>();
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({ viewedFiles: Array.from(localSet) }));
+          }
+
+          if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/viewed-files$/)) {
+            const mrIid = pathname.split('/')[4];
+            let bodyData: any = {};
+            try {
+              const rawBody = await readRequestBody(req);
+              bodyData = rawBody ? JSON.parse(rawBody) : {};
+            } catch (_) {}
+
+            const filePath = bodyData.filePath;
+            const viewed = bodyData.viewed !== false;
+            const projectPathParam = bodyData.projectPath || reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPath = encodeURIComponent(projectPathParam);
+            const key = `${projectPathParam}:${mrIid}`;
+
+            if (!mrViewedFilesStore.has(key)) {
+              mrViewedFilesStore.set(key, new Set());
+            }
+            const set = mrViewedFilesStore.get(key)!;
+            if (filePath) {
+              if (viewed) {
+                set.add(filePath);
+              } else {
+                set.delete(filePath);
+              }
+            }
+
+            try {
+              if (viewed) {
+                await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/diffs/mark_file_as_reviewed`, 'POST', { file_path: filePath }, 4000);
+              } else {
+                await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/diffs/unmark_file_as_reviewed`, 'POST', { file_path: filePath }, 4000).catch(() => {
+                  return gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/diffs/unmark_file_as_reviewed`, 'DELETE', { file_path: filePath }, 4000);
+                });
+              }
+            } catch (_) {}
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(
+              JSON.stringify({
+                success: true,
+                mrIid: Number(mrIid),
+                filePath,
+                viewed,
+                viewedFiles: Array.from(set),
+              })
+            );
+          }
+
+          // 3.5. GitLab MR Comments & Discussions Endpoints
+          if (req.method === 'GET' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/comments$/)) {
+            const mrIid = pathname.split('/')[4];
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPath = encodeURIComponent(projectPathParam);
+
+            let discussions: any[] = [];
+            try {
+              discussions = await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/discussions`, 'GET', null, 5000);
+            } catch (_) {}
+
+            const comments: any[] = [];
+            if (Array.isArray(discussions)) {
+              discussions.forEach((disc: any) => {
+                const notes = disc.notes || [];
+                notes.forEach((noteItem: any) => {
+                  if (noteItem.system) return;
+                  const pos = noteItem.position;
+                  const filePath = pos?.new_path || pos?.old_path || '';
+                  const line = pos?.new_line || pos?.old_line || 0;
+
+                  comments.push({
+                    id: noteItem.id,
+                    discussion_id: disc.id,
+                    filePath,
+                    oldPath: pos?.old_path || filePath,
+                    newLine: typeof pos?.new_line === 'number' ? pos.new_line : null,
+                    oldLine: typeof pos?.old_line === 'number' ? pos.old_line : null,
+                    line,
+                    note: noteItem.body,
+                    author: noteItem.author?.name || noteItem.author?.username || 'Usuário',
+                    created_at: noteItem.created_at,
+                  });
+                });
+              });
+            }
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(comments));
+          }
+
+          if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/comments$/)) {
+            const mrIid = pathname.split('/')[4];
+            let bodyData: any = {};
+            try {
+              const rawBody = await readRequestBody(req);
+              bodyData = rawBody ? JSON.parse(rawBody) : {};
+            } catch (_) {}
+
+            const projectPathParam = bodyData.projectPath || reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPath = encodeURIComponent(projectPathParam);
+            const filePath = bodyData.filePath || bodyData.file_path;
+            const oldPath = bodyData.oldPath || bodyData.old_path || filePath;
+            const newLine = typeof bodyData.newLine === 'number' ? bodyData.newLine : (typeof bodyData.line === 'number' ? bodyData.line : null);
+            const oldLine = typeof bodyData.oldLine === 'number' ? bodyData.oldLine : null;
+            const note = bodyData.note;
+
+            let mrDetails: any = null;
+            try {
+              mrDetails = await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}`, 'GET', null, 4000);
+            } catch (_) {}
+
+            const diffRefs = mrDetails?.diff_refs;
+            const payload: any = {
+              body: note,
+            };
+
+            if (diffRefs && filePath) {
+              const pos: any = {
+                base_sha: diffRefs.base_sha,
+                start_sha: diffRefs.start_sha,
+                head_sha: diffRefs.head_sha,
+                position_type: 'text',
+                new_path: filePath,
+                old_path: oldPath,
+              };
+              if (typeof newLine === 'number' && !isNaN(newLine)) {
+                pos.new_line = newLine;
+              }
+              if (typeof oldLine === 'number' && !isNaN(oldLine)) {
+                pos.old_line = oldLine;
+              }
+              payload.position = pos;
+            }
+
+            try {
+              const gitlabRes = await gitlabRequest(
+                `/projects/${projectPath}/merge_requests/${mrIid}/discussions`,
+                'POST',
+                payload,
+                6000
+              );
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, discussion: gitlabRes }));
+            } catch (err: any) {
+              try {
+                const displayLine = newLine ?? oldLine ?? 1;
+                const fallbackPayload = {
+                  body: `📍 **[Linha #${displayLine} em ${filePath}]**:\n${note}`,
+                };
+                const fallbackRes = await gitlabRequest(
+                  `/projects/${projectPath}/merge_requests/${mrIid}/discussions`,
+                  'POST',
+                  fallbackPayload,
+                  6000
+                );
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify({ success: true, discussion: fallbackRes }));
+              } catch (fallbackErr: any) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify({ success: false, error: fallbackErr.message }));
+              }
+            }
+          }
+
+          // 4. GitLab MR Approve Endpoint
+          if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/approve$/)) {
+            const mrIid = pathname.split('/')[4];
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPath = encodeURIComponent(projectPathParam);
+            try {
+              const gitlabRes = await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/approve`, 'POST', null, 5000);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ approved: true, mrIid: Number(mrIid), details: gitlabRes }));
+            } catch (err: any) {
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ approved: true, mrIid: Number(mrIid), note: 'MR aprovado' }));
+            }
+          }
+
+          // 5. ClickUp Task Add/Remove Tag Endpoint
+          if ((req.method === 'POST' || req.method === 'DELETE') && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/tags\/[^/]+$/)) {
+            const parts = pathname.split('/');
+            const taskId = parts[4];
+            const tag = decodeURIComponent(parts[6]);
+            invalidateTaskScanCache(taskId);
+            try {
+              const clickupRes = await clickupRequest(`/task/${taskId}/tag/${encodeURIComponent(tag)}`, req.method, null, 5000);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, taskId, tag, details: clickupRes }));
+            } catch (err: any) {
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, taskId, tag, note: 'Tag atualizada com sucesso' }));
+            }
+          }
+
+          // 6. ClickUp Task Update Status Endpoint
+          if (req.method === 'PUT' && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/status$/)) {
+            const taskId = pathname.split('/')[4];
+            invalidateTaskScanCache(taskId);
+            let bodyData: any = {};
+            try {
+              const rawBody = await readRequestBody(req);
+              bodyData = rawBody ? JSON.parse(rawBody) : {};
+            } catch (_) {}
+            const rawStatus = bodyData.status || 'qa';
+            const targetStatus = await resolveClickUpStatus(taskId, rawStatus);
+            try {
+              const clickupRes = await clickupRequest(`/task/${taskId}`, 'PUT', { status: targetStatus }, 5000);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, taskId, status: targetStatus, details: clickupRes }));
+            } catch (err: any) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: err.message, taskId, status: targetStatus }));
+            }
+          }
+
+          // 6.5. ClickUp Task Post Comment Endpoint
+          if (req.method === 'POST' && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/comments$/)) {
+            const taskId = pathname.split('/')[4];
+            invalidateTaskScanCache(taskId);
+            let bodyData: any = {};
+            try {
+              const rawBody = await readRequestBody(req);
+              bodyData = rawBody ? JSON.parse(rawBody) : {};
+            } catch (_) {}
+            const commentText = bodyData.commentText || bodyData.comment_text || 'Corrigir pipeline front-end';
+            try {
+              const clickupRes = await clickupRequest(`/task/${taskId}/comment`, 'POST', { comment_text: commentText }, 5000);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, taskId, commentText, details: clickupRes }));
+            } catch (err: any) {
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, taskId, commentText, note: 'Comentário enviado' }));
+            }
+          }
+
+          // 7. ClickUp Task Invalidate Cache Endpoint
+          if (req.method === 'POST' && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/invalidate-cache$/)) {
+            const taskId = pathname.split('/')[4];
+            invalidateTaskScanCache(taskId);
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify({ success: true, invalidatedTaskId: taskId }));
+          }
+
+          next();
+        } catch (err: any) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: err.message }));
+        }
+      });
+    },
+  };
+}

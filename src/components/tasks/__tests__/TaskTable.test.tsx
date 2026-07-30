@@ -1,0 +1,70 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
+import { TaskTable } from '../TaskTable';
+
+const createTestWrapper = (initialParams = '') => {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
+  return ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <NuqsTestingAdapter searchParams={initialParams}>
+        {children}
+      </NuqsTestingAdapter>
+    </QueryClientProvider>
+  );
+};
+
+describe('TaskTable Component (Tracer Bullet)', () => {
+  it('deve renderizar a tabela de tarefas filtradas por padrão com status code-review', async () => {
+    const Wrapper = createTestWrapper();
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    // Deve exibir tarefas com status Code Review por padrão
+    expect(screen.getByText('FIX: socket timeout em conexões de longa duração')).toBeInTheDocument();
+    expect(screen.getByText('FIX: Erro de alinhamento no header mobile')).toBeInTheDocument();
+    
+    // Não deve exibir a tarefa de QA por padrão
+    expect(screen.queryByText('FEAT: Adicionar filtro por data no Dashboard')).not.toBeInTheDocument();
+  });
+
+  it('deve filtrar as tarefas reativamente quando a URL contém parâmetros de busca', async () => {
+    const Wrapper = createTestWrapper('?status=code-review&search=socket');
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('FIX: socket timeout em conexões de longa duração')).toBeInTheDocument();
+      expect(screen.queryByText('FIX: Erro de alinhamento no header mobile')).not.toBeInTheDocument();
+    });
+  });
+
+  it('deve alternar as tarefas quando a URL é carregada com status QA', async () => {
+    const Wrapper = createTestWrapper('?status=qa');
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('FEAT: Adicionar filtro por data no Dashboard')).toBeInTheDocument();
+      expect(screen.queryByText('FIX: socket timeout em conexões de longa duração')).not.toBeInTheDocument();
+    });
+  });
+});

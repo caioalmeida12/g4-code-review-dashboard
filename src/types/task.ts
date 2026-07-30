@@ -1,0 +1,46 @@
+export type TaskStatus = 'code-review' | 'qa' | 'correcao' | 'aprovado' | 'all';
+
+export interface ClickUpTask {
+  id: string;
+  custom_id?: string | null;
+  name: string;
+  description?: string;
+  status: {
+    status: string;
+    color: string;
+    type: string;
+  };
+  date_created: string;
+  date_updated: string;
+  creator: {
+    id: number;
+    username: string;
+    email: string;
+    profilePicture?: string;
+  };
+  assignees: Array<{
+    id: number;
+    username: string;
+    email: string;
+    profilePicture?: string;
+  }>;
+  tags: Array<{
+    name: string;
+    tag_fg: string;
+    tag_bg: string;
+  }>;
+  url: string;
+  mr_urls?: string[];
+  touches_frontend?: boolean;
+  touches_backend?: boolean;
+  is_mixed?: boolean;
+  has_front_ok?: boolean;
+  has_back_ok?: boolean;
+}
+
+export interface TaskFilterParams {
+  status?: TaskStatus;
+  search?: string;
+  page?: number;
+  limit?: number;
+}

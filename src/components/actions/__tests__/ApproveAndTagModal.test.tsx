@@ -1,0 +1,209 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http, HttpResponse, delay } from 'msw';
+import { server } from '../../../api/mocks/server';
+import { ApproveAndTagModal } from '../ApproveAndTagModal';
+
+const createTestWrapper = () => {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+
+  return ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+};
+
+describe('ApproveAndTagModal Component (Slice 5)', () => {
+  it('deve renderizar o modal com as opções de aprovação de MR e tag ClickUp', () => {
+    const Wrapper = createTestWrapper();
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="86851abc1"
+        taskCustomId="FLEX-101"
+        mrIid={101}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    expect(screen.getByTestId('approve-modal')).toBeInTheDocument();
+    expect(screen.getByText(/Aprovar e Mover Tarefa FLEX-101/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Aprovar MR #101 no GitLab/i)).toBeChecked();
+    expect(screen.getByLabelText(/Adicionar Tag no ClickUp/i)).toBeChecked();
+    expect(screen.getByTestId('tag-select')).toHaveValue('cr-front-end-ok');
+  });
+
+  it('deve submeter a aprovação do MR, adição de tag e mudança de status com sucesso', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createTestWrapper();
+    const handleClose = vi.fn();
+    const handleSuccess = vi.fn();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="86851abc1"
+        taskCustomId="FLEX-101"
+        mrIid={101}
+        onClose={handleClose}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const submitBtn = screen.getByTestId('confirm-approve-btn');
+    await user.click(submitBtn);
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClose).toHaveBeenCalled();
+    });
+  });
+
+  it('deve exigir confirmação explícita ao tentar mover tarefa para homologação com a pipeline em andamento ou com falha', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createTestWrapper();
+    const handleClose = vi.fn();
+    const handleSuccess = vi.fn();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="task-2"
+        taskCustomId="JUL002"
+        mrIid={102}
+        onClose={handleClose}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    // Aguarda carregar dados do MR
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-warning-banner')).toBeInTheDocument();
+    });
+
+    const submitBtn = screen.getByTestId('confirm-approve-btn');
+    expect(submitBtn).toBeDisabled();
+
+    const confirmCheckbox = screen.getByTestId('confirm-pipeline-checkbox');
+    await user.click(confirmCheckbox);
+
+    expect(submitBtn).not.toBeDisabled();
+    await user.click(submitBtn);
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClose).toHaveBeenCalled();
+    });
+  });
+
+  it('deve bloquear o botão de submit enquanto os dados dos MRs estão carregando (proteção contra race condition)', async () => {
+    // Simula delay de rede no carregamento dos MRs para task-2
+    server.use(
+      http.get('*/api/gitlab/tasks/task-2/mrs', async () => {
+        await delay(500);
+        return HttpResponse.json([
+          {
+            id: 102,
+            iid: 102,
+            project_id: 42,
+            title: 'Feat: date range filter',
+            description: '',
+            state: 'opened',
+            web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/102',
+            source_branch: 'feat/date-range-filter',
+            target_branch: 'master',
+            author: { name: 'Ana', username: 'ana.silva' },
+            pipeline: { id: 9902, status: 'failed', web_url: 'https://gitlab.g4.com/-/pipelines/9902' },
+          },
+        ]);
+      })
+    );
+
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="task-2"
+        taskCustomId="JUL002"
+        mrIid={102}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    // Enquanto carrega, o botão de submit deve estar desabilitado
+    const submitBtn = screen.getByTestId('confirm-approve-btn');
+    expect(submitBtn).toBeDisabled();
+
+    // Deve mostrar mensagem de loading
+    expect(screen.getByText(/Carregando dados dos Merge Requests/i)).toBeInTheDocument();
+
+    // Depois que o loading termina, o pipeline warning deve aparecer (pipeline failed)
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-warning-banner')).toBeInTheDocument();
+    });
+
+    // Botão continua desabilitado (agora por causa do pipeline failed, não do loading)
+    expect(submitBtn).toBeDisabled();
+  });
+
+  it('deve exibir warning e bloquear submit quando MR existe mas não possui dados de pipeline', async () => {
+    // Mock retorna MR sem campo pipeline
+    server.use(
+      http.get('*/api/gitlab/tasks/task-no-pipeline/mrs', () => {
+        return HttpResponse.json([
+          {
+            id: 200,
+            iid: 200,
+            project_id: 42,
+            title: 'MR sem pipeline',
+            description: '',
+            state: 'opened',
+            web_url: 'https://gitlab.g4.com/-/merge_requests/200',
+            source_branch: 'feat/no-pipeline',
+            target_branch: 'master',
+            author: { name: 'Dev', username: 'dev' },
+            // pipeline ausente propositalmente
+          },
+        ]);
+      })
+    );
+
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="task-no-pipeline"
+        taskCustomId="TEST-NP"
+        mrIid={200}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    // Após carregar os MRs, deve exibir o warning de pipeline indisponível
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-warning-banner')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Não foi possível obter o status da pipeline/i)).toBeInTheDocument();
+
+    const submitBtn = screen.getByTestId('confirm-approve-btn');
+    expect(submitBtn).toBeDisabled();
+  });
+});

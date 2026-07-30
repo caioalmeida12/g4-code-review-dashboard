@@ -1,0 +1,112 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
+import { TaskDetailPanel } from '../TaskDetailPanel';
+
+const createTestWrapper = (initialParams = '') => {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
+  return ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <NuqsTestingAdapter searchParams={initialParams}>
+        {children}
+      </NuqsTestingAdapter>
+    </QueryClientProvider>
+  );
+};
+
+describe('TaskDetailPanel Component (Slice 2)', () => {
+  it('deve exibir mensagem de instrução quando nenhuma tarefa está selecionada na URL', () => {
+    const Wrapper = createTestWrapper();
+    render(<TaskDetailPanel />, { wrapper: Wrapper });
+
+    expect(
+      screen.getByText('Selecione uma tarefa na tabela para ver os detalhes e Merge Requests.')
+    ).toBeInTheDocument();
+  });
+
+  it('deve carregar os detalhes da tarefa e a lista de MRs associados quando taskId está presente na URL', async () => {
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1');
+    render(<TaskDetailPanel />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-detail-panel')).toBeInTheDocument();
+    });
+
+    // Detalhes da tarefa
+    expect(screen.getByText('JUL001')).toBeInTheDocument();
+    expect(screen.getByText('FIX: socket timeout em conexões de longa duração')).toBeInTheDocument();
+    expect(screen.getAllByText('Caio Santos')[0]).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('mr-list')).toBeInTheDocument();
+        expect(screen.getByText('Fix: resolver socket timeout em conexões keep-alive')).toBeInTheDocument();
+        expect(screen.getAllByText('fix/JUL000-corrigir-socket-timeout-master')[0]).toBeInTheDocument();
+        expect(screen.getAllByText('Pipeline OK')[0]).toBeInTheDocument();
+      },
+      { timeout: 4000 }
+    );
+  });
+
+  it('deve exibir o visualizador de MR (MRDiffViewer) na mesma página quando mrId está presente na URL', async () => {
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    render(<TaskDetailPanel />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-detail-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('tab-diff')).toBeInTheDocument();
+      expect(screen.getByTestId('mr-diff-viewer')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('src/services/socket.js')).toBeInTheDocument();
+  });
+
+  it('deve exibir os botões de ação Aprovar, Enviar para Correção e Expandir no cabeçalho', async () => {
+    const onApprove = vi.fn();
+    const onCorrection = vi.fn();
+    const onToggle = vi.fn();
+
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    render(
+      <TaskDetailPanel
+        onOpenApproveModal={onApprove}
+        onOpenCorrectionModal={onCorrection}
+        isExpanded={false}
+        onToggleExpand={onToggle}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('approve-and-move-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('send-to-correction-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
+    });
+  });
+
+  it('deve alternar para a aba da Pipeline e renderizar o PipelineViewer ao clicar em tab-pipeline', async () => {
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    render(<TaskDetailPanel />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tab-pipeline')).toBeInTheDocument();
+    });
+
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByTestId('tab-pipeline'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-viewer')).toBeInTheDocument();
+      expect(screen.getByTestId('stage-card-prepare')).toBeInTheDocument();
+    });
+  });
+});

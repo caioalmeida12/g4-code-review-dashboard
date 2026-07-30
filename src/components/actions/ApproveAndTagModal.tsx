@@ -1,0 +1,372 @@
+import React, { useState, useEffect } from 'react';
+import {
+  useApproveMR,
+  useTagTask,
+  useUpdateTaskStatus,
+  useReturnToCorrectionForPipeline,
+} from '../../hooks/entities/useCRActions';
+import { useTaskMRs } from '../../hooks/entities/useMRs';
+import { useTasks } from '../../hooks/entities/useTasks';
+import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers } from 'lucide-react';
+
+interface ApproveAndTagModalProps {
+  isOpen: boolean;
+  mode?: 'approve' | 'reject';
+  taskId: string;
+  taskCustomId?: string;
+  mrIid?: number;
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
+  isOpen,
+  mode = 'approve',
+  taskId,
+  taskCustomId,
+  mrIid,
+  onClose,
+  onSuccess,
+}) => {
+  const isReject = mode === 'reject';
+  const [approveMr, setApproveMr] = useState(!isReject);
+  const [addTag, setAddTag] = useState(true);
+  const [selectedTag, setSelectedTag] = useState(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
+  const [targetStatus, setTargetStatus] = useState(isReject ? 'em correção' : 'qa');
+  const [confirmUnfinishedPipeline, setConfirmUnfinishedPipeline] = useState(false);
+  const [confirmMissingBackend, setConfirmMissingBackend] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const { tasks } = useTasks();
+  const currentTask = tasks.find((t) => t.id === taskId);
+  const isMixed = Boolean(
+    currentTask?.is_mixed ||
+    currentTask?.touches_backend ||
+    currentTask?.tags?.some((t) => t.name.toLowerCase().includes('back'))
+  );
+  const hasBackEndOk = Boolean(
+    currentTask?.has_back_ok ||
+    currentTask?.tags?.some((t) => {
+      const tagLower = t.name.toLowerCase().trim();
+      return tagLower === 'cr-back-end-ok' || tagLower === 'cr-backend-ok' || tagLower === 'cr-back-ok';
+    })
+  );
+  const needsBackendOk = isMixed && !hasBackEndOk;
+
+  const { mrs: taskMrs, isLoading: isMRsLoading } = useTaskMRs(taskId);
+  const targetMr = mrIid ? taskMrs.find((m) => m.iid === mrIid) || taskMrs[0] : taskMrs[0];
+  const pipelineStatus = targetMr?.pipeline?.status;
+  const hasMrButNoPipelineData = Boolean(targetMr) && !targetMr?.pipeline;
+
+  useEffect(() => {
+    setApproveMr(!isReject);
+    setSelectedTag(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
+    if (!isReject && needsBackendOk) {
+      setTargetStatus('code review');
+    } else {
+      setTargetStatus(isReject ? 'em correção' : 'qa');
+    }
+    setConfirmUnfinishedPipeline(false);
+    setConfirmMissingBackend(false);
+  }, [mode, isReject, taskId, isOpen, needsBackendOk]);
+
+  const isMovingToQA = (targetStatus === 'qa' || targetStatus === 'aprovado') && !isReject;
+  const isPipelineUnfinishedOrFailed =
+    Boolean(targetMr) && (hasMrButNoPipelineData || (Boolean(pipelineStatus) && pipelineStatus !== 'success'));
+  const needsPipelineConfirmation = isMovingToQA && isPipelineUnfinishedOrFailed;
+  const isSubmitBlocked = isMRsLoading;
+  const needsBackendConfirmation = isMovingToQA && needsBackendOk;
+
+  const approveMRMutation = useApproveMR();
+  const tagTaskMutation = useTagTask();
+  const updateStatusMutation = useUpdateTaskStatus();
+  const returnToCorrectionMutation = useReturnToCorrectionForPipeline();
+
+  if (!isOpen) return null;
+
+  const handleQuickReturnToCorrection = async () => {
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    try {
+      await returnToCorrectionMutation.mutateAsync({
+        taskId,
+        comment: 'Corrigir pipeline front-end',
+      });
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao retornar tarefa para correção');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setErrorMsg(null);
+
+    try {
+      if (approveMr && mrIid) {
+        await approveMRMutation.mutateAsync({ mrIid });
+      }
+
+      if (addTag && selectedTag) {
+        await tagTaskMutation.mutateAsync({ taskId, tag: selectedTag });
+      }
+
+      await updateStatusMutation.mutateAsync({ taskId, status: targetStatus });
+
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao processar ação de Code Review');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+      data-testid="approve-modal"
+    >
+      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md shadow-2xl overflow-hidden text-slate-100">
+        {/* Header */}
+        <div className="p-4 border-b border-slate-800 bg-slate-950/50 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-semibold text-sm">
+            {isReject ? (
+              <>
+                <RotateCcw className="w-4 h-4 text-amber-400" />
+                <span>Enviar Tarefa {taskCustomId || taskId} para Correção</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle className="w-4 h-4 text-emerald-400" />
+                <span>Aprovar e Mover Tarefa {taskCustomId || taskId}</span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-200 p-1 rounded-lg transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {isMRsLoading && (
+            <div className="p-3 bg-blue-950/60 border border-blue-800 rounded text-blue-300 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Carregando dados dos Merge Requests para verificar a pipeline…
+            </div>
+          )}
+          {errorMsg && (
+            <div className="p-3 bg-rose-950/60 border border-rose-800 rounded text-rose-300">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* Action Checkboxes */}
+          <div className="space-y-3 bg-slate-950/40 p-3 rounded-lg border border-slate-800/60">
+            {mrIid && (
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={approveMr}
+                  onChange={(e) => setApproveMr(e.target.checked)}
+                  className="rounded border-slate-700 text-blue-600 focus:ring-blue-500 bg-slate-900 w-4 h-4"
+                />
+                <div className="flex items-center gap-2 text-slate-200 font-medium">
+                  <GitPullRequest className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Aprovar MR #{mrIid} no GitLab</span>
+                </div>
+              </label>
+            )}
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={addTag}
+                  onChange={(e) => setAddTag(e.target.checked)}
+                  className="rounded border-slate-700 text-emerald-600 focus:ring-emerald-500 bg-slate-900 w-4 h-4"
+                />
+                <div className="flex items-center gap-2 text-slate-200 font-medium">
+                  <Tag className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Adicionar Tag no ClickUp</span>
+                </div>
+              </label>
+
+              {addTag && (
+                <div className="ml-7">
+                  <select
+                    value={selectedTag}
+                    onChange={(e) => setSelectedTag(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded p-1.5 text-slate-200 text-xs font-mono"
+                    data-testid="tag-select"
+                  >
+                    <option value="cr-front-end-ok">cr-front-end-ok (Aprovado Front-end)</option>
+                    <option value="cr-front-end-corrigir">cr-front-end-corrigir (Necessita Correção)</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Status Selection */}
+          <div className="space-y-1.5">
+            <label className="block text-slate-400 font-medium">
+              Mover status no ClickUp para:
+            </label>
+            <select
+              value={targetStatus}
+              onChange={(e) => setTargetStatus(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 focus:outline-none focus:border-blue-500 font-mono text-xs"
+              data-testid="status-select"
+            >
+              <option value="em correção">Em Correção</option>
+              <option value="qa">QA / Homologação</option>
+              <option value="aprovado">Aprovado / Concluído</option>
+              <option value="code review">Code Review (Manter)</option>
+            </select>
+          </div>
+
+          {/* Pipeline Warning & Required Confirmation */}
+          {needsPipelineConfirmation && (
+            <div
+              className={`p-3.5 rounded-lg border flex flex-col gap-2 ${
+                pipelineStatus === 'failed'
+                  ? 'bg-rose-950/70 border-rose-800/80 text-rose-200'
+                  : hasMrButNoPipelineData
+                  ? 'bg-slate-800/70 border-slate-700/80 text-slate-200'
+                  : 'bg-amber-950/70 border-amber-800/80 text-amber-200'
+              }`}
+              data-testid="pipeline-warning-banner"
+            >
+              <div className="flex items-center gap-2 font-semibold text-xs">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  {hasMrButNoPipelineData
+                    ? 'Atenção: Não foi possível obter o status da pipeline deste MR.'
+                    : pipelineStatus === 'failed'
+                    ? 'Atenção: A pipeline deste MR falhou!'
+                    : `Atenção: A pipeline deste MR ainda não foi concluída (${pipelineStatus || 'em andamento'})`}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300">
+                Avançar esta tarefa para Homologação sem a pipeline ter passado com sucesso pode introduzir erros no ambiente de QA.
+              </p>
+              {pipelineStatus === 'failed' && (
+                <div className="pt-2 mt-1 border-t border-rose-900/60 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-rose-300 font-medium">Ou devolva diretamente para o dev:</span>
+                  <button
+                    type="button"
+                    onClick={handleQuickReturnToCorrection}
+                    disabled={isSubmitting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow transition-colors disabled:opacity-50"
+                    data-testid="quick-return-to-correction-btn"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retornar para Correção ("Corrigir pipeline front-end")</span>
+                  </button>
+                </div>
+              )}
+              <label className="flex items-start gap-2.5 cursor-pointer mt-1 pt-2 border-t border-slate-800/60">
+                <input
+                  type="checkbox"
+                  checked={confirmUnfinishedPipeline}
+                  onChange={(e) => setConfirmUnfinishedPipeline(e.target.checked)}
+                  className="rounded border-slate-700 text-amber-600 focus:ring-amber-500 bg-slate-900 w-4 h-4 mt-0.5"
+                  data-testid="confirm-pipeline-checkbox"
+                />
+                <span className="text-[11px] font-medium text-slate-200 leading-snug">
+                  Estou ciente do status da pipeline e confirmo que desejo avançar para Homologação mesmo assim.
+                </span>
+              </label>
+            </div>
+          )}
+
+          {/* Mixed Task Notice & Backend Approval Requirement */}
+          {needsBackendOk && (
+            <div
+              className="p-3.5 rounded-lg border bg-purple-950/60 border-purple-800/80 text-purple-200 flex flex-col gap-2"
+              data-testid="mixed-task-warning"
+            >
+              <div className="flex items-center gap-2 font-semibold text-xs text-purple-300">
+                <Layers className="w-4 h-4 text-purple-400 shrink-0" />
+                <span>Tarefa Mista (Front-end & Back-end)</span>
+              </div>
+              <p className="text-[11px] text-slate-300">
+                A tag <strong className="text-emerald-400">cr-front-end-ok</strong> será adicionada ao ClickUp. Como o Back-end ainda não aprovou (falta a tag <strong className="text-purple-300">cr-back-end-ok</strong>), a tarefa permanecerá em <strong>Code Review</strong> até a aprovação do Back-end.
+              </p>
+
+              {targetStatus === 'qa' && (
+                <label className="flex items-start gap-2.5 cursor-pointer mt-1 pt-2 border-t border-purple-900/60">
+                  <input
+                    type="checkbox"
+                    checked={confirmMissingBackend}
+                    onChange={(e) => setConfirmMissingBackend(e.target.checked)}
+                    className="rounded border-slate-700 text-purple-600 focus:ring-purple-500 bg-slate-900 w-4 h-4 mt-0.5"
+                    data-testid="confirm-backend-checkbox"
+                  />
+                  <span className="text-[11px] font-medium text-slate-200 leading-snug">
+                    Estou ciente de que a tag cr-back-end-ok está ausente e desejo forçar o envio desta tarefa para QA.
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+
+          {/* Footer Actions */}
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800/80">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors font-medium"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={
+                isSubmitting ||
+                isSubmitBlocked ||
+                (needsPipelineConfirmation && !confirmUnfinishedPipeline) ||
+                (needsBackendConfirmation && !confirmMissingBackend)
+              }
+              data-testid={isReject ? 'confirm-reject-btn' : 'confirm-approve-btn'}
+              className={`px-4 py-1.5 rounded-lg font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 ${
+                isReject
+                  ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/20'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20'
+              }`}
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Processando...
+                </>
+              ) : isReject ? (
+                <>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Confirmar Envio para Correção
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  Confirmar Aprovação
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
