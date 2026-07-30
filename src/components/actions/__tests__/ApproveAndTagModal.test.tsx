@@ -206,4 +206,67 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
     const submitBtn = screen.getByTestId('confirm-approve-btn');
     expect(submitBtn).toBeDisabled();
   });
+
+  it('deve renderizar simultaneamente o aviso de tarefa mista e o banner de falha na pipeline', async () => {
+    // Mock de tarefa mista (com tag back-end) e MR com pipeline falhada
+    server.use(
+      http.get('*/api/clickup/tasks', () => {
+        return HttpResponse.json([
+          {
+            id: 'mixed-failed-task',
+            custom_id: 'MIX-001',
+            name: 'FEAT: Integração Fullstack',
+            description: 'MR: https://gitlab.g4.com/front/flex-case/-/merge_requests/301',
+            status: { status: 'code review', color: '#ffaa00', type: 'custom' },
+            tags: [
+              { name: 'front-end', tag_fg: '#ffffff', tag_bg: '#1890ff' },
+              { name: 'back-end', tag_fg: '#ffffff', tag_bg: '#722ed1' },
+            ],
+            url: 'https://app.clickup.com/t/mixed-failed-task',
+            mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/301'],
+          },
+        ]);
+      }),
+      http.get('*/api/gitlab/tasks/mixed-failed-task/mrs', () => {
+        return HttpResponse.json([
+          {
+            id: 301,
+            iid: 301,
+            project_id: 42,
+            title: 'Feat: fullstack feature',
+            description: '',
+            state: 'opened',
+            web_url: 'https://gitlab.g4.com/-/merge_requests/301',
+            source_branch: 'feat/fullstack',
+            target_branch: 'master',
+            author: { name: 'Dev', username: 'dev' },
+            pipeline: { id: 9903, status: 'failed', web_url: 'https://gitlab.g4.com/-/pipelines/9903' },
+          },
+        ]);
+      })
+    );
+
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="mixed-failed-task"
+        taskCustomId="MIX-001"
+        mrIid={301}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    // Deve carregar dados e exibir AMBOS os avisos (pipeline failed e tarefa mista)
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-warning-banner')).toBeInTheDocument();
+      expect(screen.getByTestId('mixed-task-warning')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Atenção: A pipeline deste MR falhou!/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tarefa Mista \(Front-end & Back-end\)/i)).toBeInTheDocument();
+  });
 });

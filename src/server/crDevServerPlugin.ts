@@ -625,6 +625,14 @@ export function crDevServerPlugin(): PluginOption {
               } catch (_) {}
 
               const diffStats = getDiffStats(mrChanges);
+              const rawPipeline = mrDetails?.head_pipeline || mrDetails?.pipeline;
+              const pipelineData = rawPipeline
+                ? {
+                    id: rawPipeline.id,
+                    status: rawPipeline.status,
+                    web_url: rawPipeline.web_url,
+                  }
+                : undefined;
 
               mrs.push({
                 id: Number(mrIid),
@@ -634,7 +642,8 @@ export function crDevServerPlugin(): PluginOption {
                 source_branch: mrDetails?.source_branch || '',
                 target_branch: mrDetails?.target_branch || '',
                 web_url: mrDetails?.web_url || mr.url,
-                pipeline_status: mrDetails?.head_pipeline?.status || mrDetails?.pipeline?.status || null,
+                pipeline_status: rawPipeline?.status || null,
+                pipeline: pipelineData,
                 diff_stats: {
                   additions: diffStats.additions,
                   deletions: diffStats.deletions,

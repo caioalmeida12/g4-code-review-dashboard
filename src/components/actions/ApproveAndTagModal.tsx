@@ -5,7 +5,7 @@ import {
   useUpdateTaskStatus,
   useReturnToCorrectionForPipeline,
 } from '../../hooks/entities/useCRActions';
-import { useTaskMRs } from '../../hooks/entities/useMRs';
+import { useTaskMRs, useMRPipeline } from '../../hooks/entities/useMRs';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers } from 'lucide-react';
 
@@ -56,8 +56,24 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
   const { mrs: taskMrs, isLoading: isMRsLoading } = useTaskMRs(taskId);
   const targetMr = mrIid ? taskMrs.find((m) => m.iid === mrIid) || taskMrs[0] : taskMrs[0];
-  const pipelineStatus = targetMr?.pipeline?.status;
-  const hasMrButNoPipelineData = Boolean(targetMr) && !targetMr?.pipeline;
+  const effectiveMrIid = mrIid || targetMr?.iid;
+
+  // Só faz a busca secundária se o objeto MR principal ainda não possuir o status da pipeline
+  const needsLivePipelineFetch =
+    Boolean(effectiveMrIid) && !targetMr?.pipeline?.status && !(targetMr as any)?.pipeline_status;
+
+  const { pipeline: livePipeline, isLoading: isPipelineLoading } = useMRPipeline(
+    needsLivePipelineFetch ? effectiveMrIid || 0 : 0,
+    targetMr?.project_path
+  );
+
+  const pipelineStatus =
+    targetMr?.pipeline?.status ||
+    (targetMr as any)?.pipeline_status ||
+    livePipeline?.status;
+
+  const isPipelineDataLoading = isMRsLoading || (needsLivePipelineFetch && isPipelineLoading && !pipelineStatus);
+  const hasMrButNoPipelineData = Boolean(targetMr) && !pipelineStatus && !isPipelineDataLoading;
 
   useEffect(() => {
     setApproveMr(!isReject);
@@ -74,8 +90,9 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const isMovingToQA = (targetStatus === 'qa' || targetStatus === 'aprovado') && !isReject;
   const isPipelineUnfinishedOrFailed =
     Boolean(targetMr) && (hasMrButNoPipelineData || (Boolean(pipelineStatus) && pipelineStatus !== 'success'));
+  const showPipelineWarning = !isReject && isPipelineUnfinishedOrFailed;
   const needsPipelineConfirmation = isMovingToQA && isPipelineUnfinishedOrFailed;
-  const isSubmitBlocked = isMRsLoading;
+  const isSubmitBlocked = isMRsLoading || isPipelineDataLoading;
   const needsBackendConfirmation = isMovingToQA && needsBackendOk;
 
   const approveMRMutation = useApproveMR();
@@ -159,10 +176,10 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          {isMRsLoading && (
+          {(isMRsLoading || isPipelineDataLoading) && (
             <div className="p-3 bg-blue-950/60 border border-blue-800 rounded text-blue-300 flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Carregando dados dos Merge Requests para verificar a pipeline…
+              Carregando dados dos Merge Requests e status da pipeline…
             </div>
           )}
           {errorMsg && (
@@ -237,7 +254,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           </div>
 
           {/* Pipeline Warning & Required Confirmation */}
-          {needsPipelineConfirmation && (
+          {showPipelineWarning && (
             <div
               className={`p-3.5 rounded-lg border flex flex-col gap-2 ${
                 pipelineStatus === 'failed'
@@ -276,18 +293,20 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   </button>
                 </div>
               )}
-              <label className="flex items-start gap-2.5 cursor-pointer mt-1 pt-2 border-t border-slate-800/60">
-                <input
-                  type="checkbox"
-                  checked={confirmUnfinishedPipeline}
-                  onChange={(e) => setConfirmUnfinishedPipeline(e.target.checked)}
-                  className="rounded border-slate-700 text-amber-600 focus:ring-amber-500 bg-slate-900 w-4 h-4 mt-0.5"
-                  data-testid="confirm-pipeline-checkbox"
-                />
-                <span className="text-[11px] font-medium text-slate-200 leading-snug">
-                  Estou ciente do status da pipeline e confirmo que desejo avançar para Homologação mesmo assim.
-                </span>
-              </label>
+              {isMovingToQA && (
+                <label className="flex items-start gap-2.5 cursor-pointer mt-1 pt-2 border-t border-slate-800/60">
+                  <input
+                    type="checkbox"
+                    checked={confirmUnfinishedPipeline}
+                    onChange={(e) => setConfirmUnfinishedPipeline(e.target.checked)}
+                    className="rounded border-slate-700 text-amber-600 focus:ring-amber-500 bg-slate-900 w-4 h-4 mt-0.5"
+                    data-testid="confirm-pipeline-checkbox"
+                  />
+                  <span className="text-[11px] font-medium text-slate-200 leading-snug">
+                    Estou ciente do status da pipeline e confirmo que desejo avançar para Homologação mesmo assim.
+                  </span>
+                </label>
+              )}
             </div>
           )}
 

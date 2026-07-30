@@ -52,18 +52,10 @@ export const handlers = [
 
   http.get('*/api/gitlab/mrs/:mrIid/pipeline', ({ params }) => {
     const mrIid = Number(params.mrIid);
-    const pipeline = mockMRPipelines[mrIid] || {
-      id: 9900 + mrIid,
-      status: 'success',
-      web_url: `https://gitlab.g4.com/front/flex-case/-/pipelines/${9900 + mrIid}`,
-      ref: 'master',
-      sha: 'abc1234',
-      duration: 120,
-      jobs: [
-        { id: 1, name: 'lint', stage: 'test', status: 'success', duration: 40 },
-        { id: 2, name: 'unit-tests', stage: 'test', status: 'success', duration: 80 },
-      ],
-    };
+    const pipeline = mockMRPipelines[mrIid];
+    if (!pipeline) {
+      return new HttpResponse(null, { status: 404 });
+    }
     return HttpResponse.json(pipeline);
   }),
 

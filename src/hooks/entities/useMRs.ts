@@ -283,7 +283,7 @@ async function fetchMRPipeline(mrIid: number, projectPath?: string): Promise<Pip
 
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error('Falha ao carregar detalhes da Pipeline do MR');
+    return null;
   }
   return response.json();
 }
@@ -293,6 +293,7 @@ export const useMRPipeline = (mrIid: number, projectPath?: string) => {
     queryKey: mrQueryKeys.pipeline(mrIid, projectPath),
     queryFn: () => fetchMRPipeline(mrIid, projectPath),
     enabled: Boolean(mrIid),
+    retry: false,
     placeholderData: keepPreviousData,
   });
 
