@@ -107,6 +107,9 @@ export interface TaskScanAnalysis {
   is100PercentFrontend: boolean;
   hasFrontEndOk: boolean;
   hasBackEndOk: boolean;
+  hasConflicts?: boolean;
+  hasPipelineFailure?: boolean;
+  hasPipelineRunning?: boolean;
   mrs: any[];
 }
 
@@ -553,6 +556,45 @@ export function crDevServerPlugin(): PluginOption {
                   clickupRequest(`/task/${t.id}/tag/${encodeURIComponent('cr-front-end-ok')}`, 'POST', null, 5000).catch(() => null);
                 }
               } else {
+                let hasConflicts = false;
+                let hasPipelineFailure = false;
+                let hasPipelineRunning = false;
+
+                if (analysis.mrs && analysis.mrs.length > 0) {
+                  await Promise.all(
+                    analysis.mrs.map(async (mr: any) => {
+                      const parsed = parseProjectAndIid(mr.url || mr);
+                      if (!parsed) return;
+                      const rawProjectPath = parsed.projectPath || `desenvolvimento/${mr.repo}`;
+                      const projectPath = encodeURIComponent(rawProjectPath);
+                      try {
+                        const mrDetails = await gitlabRequest(
+                          `/projects/${projectPath}/merge_requests/${parsed.mrIid}`,
+                          'GET',
+                          null,
+                          2500
+                        ).catch(() => null);
+
+                        if (mrDetails) {
+                          const isConflict =
+                            mrDetails.has_conflicts ??
+                            (mrDetails.merge_status === 'cannot_be_merged' || mrDetails.detailed_merge_status === 'conflict');
+                          if (isConflict) {
+                            hasConflicts = true;
+                          }
+
+                          const pipeStatus = mrDetails.head_pipeline?.status || mrDetails.pipeline?.status;
+                          if (pipeStatus === 'failed') {
+                            hasPipelineFailure = true;
+                          } else if (pipeStatus === 'running' || pipeStatus === 'pending') {
+                            hasPipelineRunning = true;
+                          }
+                        }
+                      } catch (_) {}
+                    })
+                  );
+                }
+
                 filteredTasks.push({
                   id: t.id,
                   custom_id: t.custom_id || null,
@@ -577,6 +619,9 @@ export function crDevServerPlugin(): PluginOption {
                   is_mixed: analysis.isMixed,
                   has_front_ok: analysis.hasFrontEndOk,
                   has_back_ok: analysis.hasBackEndOk,
+                  has_conflicts: hasConflicts,
+                  has_pipeline_failure: hasPipelineFailure,
+                  has_pipeline_running: hasPipelineRunning,
                 });
               }
             }

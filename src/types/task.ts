@@ -36,6 +36,9 @@ export interface ClickUpTask {
   is_mixed?: boolean;
   has_front_ok?: boolean;
   has_back_ok?: boolean;
+  has_conflicts?: boolean;
+  has_pipeline_failure?: boolean;
+  has_pipeline_running?: boolean;
 }
 
 export interface TaskFilterParams {

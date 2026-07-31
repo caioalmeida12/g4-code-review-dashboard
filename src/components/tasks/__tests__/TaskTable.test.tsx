@@ -67,4 +67,18 @@ describe('TaskTable Component (Tracer Bullet)', () => {
       expect(screen.queryByText('FIX: socket timeout em conexões de longa duração')).not.toBeInTheDocument();
     });
   });
+
+  it('deve exibir os badges de sneak peak de conflito e pipeline falha na listagem', async () => {
+    const Wrapper = createTestWrapper('?status=all');
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    // task-3 possui conflitos de merge
+    expect(screen.getByTestId('conflict-badge-task-3')).toBeInTheDocument();
+    // task-2 possui falha na pipeline
+    expect(screen.getByTestId('pipeline-failed-badge-task-2')).toBeInTheDocument();
+  });
 });

@@ -62,6 +62,7 @@ export const mockClickUpTasks: ClickUpTask[] = [
     ],
     url: 'https://app.clickup.com/t/task-2',
     mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/102'],
+    has_pipeline_failure: true,
   },
   {
     id: 'task-3',
@@ -84,5 +85,6 @@ export const mockClickUpTasks: ClickUpTask[] = [
     tags: [{ name: 'front-end', tag_fg: '#ffffff', tag_bg: '#1890ff' }],
     url: 'https://app.clickup.com/t/task-3',
     mr_urls: ['https://gitlab.g4.com/front/flex-case-front-end/-/merge_requests/103'],
+    has_conflicts: true,
   },
 ];
