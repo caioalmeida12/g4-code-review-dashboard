@@ -370,4 +370,81 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
       expect(handleClose).toHaveBeenCalled();
     });
   });
+
+  it('deve retornar individualmente para cada MR comentando no ClickUp quando a tarefa tiver mais de 1 MR com conflito', async () => {
+    const user = userEvent.setup();
+    const handleClose = vi.fn();
+    const handleSuccess = vi.fn();
+    const commentsReceived: string[] = [];
+
+    server.use(
+      http.get('*/api/gitlab/tasks/multi-conflict-task/mrs', () => {
+        return HttpResponse.json([
+          {
+            id: 501,
+            iid: 501,
+            project_id: 42,
+            title: 'Fix: primeiro MR com conflito',
+            description: '',
+            state: 'opened',
+            web_url: 'https://gitlab.g4.com/-/merge_requests/501',
+            source_branch: 'fix/conflito-1',
+            target_branch: 'master',
+            has_conflicts: true,
+            merge_status: 'cannot_be_merged',
+            author: { name: 'Dev', username: 'dev' },
+          },
+          {
+            id: 502,
+            iid: 502,
+            project_id: 42,
+            title: 'Fix: segundo MR com conflito',
+            description: '',
+            state: 'opened',
+            web_url: 'https://gitlab.g4.com/-/merge_requests/502',
+            source_branch: 'fix/conflito-2',
+            target_branch: 'master',
+            has_conflicts: true,
+            merge_status: 'cannot_be_merged',
+            author: { name: 'Dev', username: 'dev' },
+          },
+        ]);
+      }),
+      http.post('*/api/clickup/tasks/:taskId/comments', async ({ request }) => {
+        const body: any = await request.json();
+        commentsReceived.push(body.commentText);
+        return HttpResponse.json({ success: true });
+      })
+    );
+
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="multi-conflict-task"
+        taskCustomId="MULTI-001"
+        onClose={handleClose}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('conflict-warning-banner')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Atenção: A tarefa possui 2 Merge Requests com conflito de merge!/i)).toBeInTheDocument();
+
+    const quickReturnBtn = screen.getByTestId('quick-return-conflict-btn');
+    await user.click(quickReturnBtn);
+
+    await waitFor(() => {
+      expect(commentsReceived).toHaveLength(2);
+      expect(commentsReceived[0]).toContain('MR !501');
+      expect(commentsReceived[1]).toContain('MR !502');
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClose).toHaveBeenCalled();
+    });
+  });
 });

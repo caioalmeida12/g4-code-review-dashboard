@@ -102,11 +102,22 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const isSubmitBlocked = isMRsLoading || isPipelineDataLoading;
   const needsBackendConfirmation = isMovingToQA && needsBackendOk;
 
-  const targetMrHasConflict = Boolean(
-    targetMr?.has_conflicts ||
-      targetMr?.merge_status === 'cannot_be_merged' ||
-      targetMr?.detailed_merge_status === 'conflict'
+  const conflictingMRs = taskMrs.filter(
+    (m) =>
+      Boolean(m.has_conflicts) ||
+      m.merge_status === 'cannot_be_merged' ||
+      m.detailed_merge_status === 'conflict'
   );
+  const hasConflicts = conflictingMRs.length > 0;
+  const hasMultipleConflicts = conflictingMRs.length > 1;
+
+  const targetMrHasConflict =
+    hasConflicts ||
+    Boolean(
+      targetMr?.has_conflicts ||
+        targetMr?.merge_status === 'cannot_be_merged' ||
+        targetMr?.detailed_merge_status === 'conflict'
+    );
 
   const approveMRMutation = useApproveMR();
   const tagTaskMutation = useTagTask();
@@ -137,16 +148,30 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const handleQuickReturnToConflictCorrection = async () => {
     setIsSubmitting(true);
     setErrorMsg(null);
-    const projectName = targetMr ? getMRProjectName(targetMr) : undefined;
     try {
-      await returnToCorrectionForConflictMutation.mutateAsync({
-        taskId,
-        mrIid: targetMr?.iid || mrIid,
-        mrTitle: targetMr?.title,
-        projectName,
-        targetBranch: targetMr?.target_branch,
-        comment: addComment && commentText.trim() ? commentText.trim() : undefined,
-      });
+      if (hasMultipleConflicts) {
+        await returnToCorrectionForConflictMutation.mutateAsync({
+          taskId,
+          conflictingMRs: conflictingMRs.map((m) => ({
+            mrIid: m.iid,
+            mrTitle: m.title,
+            projectName: getMRProjectName(m),
+            targetBranch: m.target_branch,
+          })),
+          comment: addComment && commentText.trim() ? commentText.trim() : undefined,
+        });
+      } else {
+        const target = conflictingMRs[0] || targetMr;
+        const projectName = target ? getMRProjectName(target) : undefined;
+        await returnToCorrectionForConflictMutation.mutateAsync({
+          taskId,
+          mrIid: target?.iid || mrIid,
+          mrTitle: target?.title,
+          projectName,
+          targetBranch: target?.target_branch,
+          comment: addComment && commentText.trim() ? commentText.trim() : undefined,
+        });
+      }
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -162,6 +187,11 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
     setErrorMsg(null);
 
     try {
+      if (isReject && hasConflicts) {
+        await handleQuickReturnToConflictCorrection();
+        return;
+      }
+
       if (approveMr && mrIid) {
         await approveMRMutation.mutateAsync({ mrIid });
       }
@@ -338,14 +368,31 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
               <div className="flex items-center gap-2 font-semibold text-xs text-rose-300">
                 <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
                 <span>
-                  Atenção: O Merge Request {targetMr ? `!${targetMr.iid}` : ''} ({targetMr ? getMRProjectName(targetMr) : 'Projeto G4'}) possui conflitos de merge com a branch de destino ({targetMr?.target_branch || 'target'})!
+                  {hasMultipleConflicts
+                    ? `Atenção: A tarefa possui ${conflictingMRs.length} Merge Requests com conflito de merge!`
+                    : `Atenção: O Merge Request ${targetMr ? `!${targetMr.iid}` : ''} (${targetMr ? getMRProjectName(targetMr) : 'Projeto G4'}) possui conflitos de merge com a branch de destino (${targetMr?.target_branch || 'target'})!`}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-300">
-                Não é possível realizar o merge automaticamente no GitLab até que os conflitos de código sejam resolvidos.
-              </p>
+              {hasMultipleConflicts ? (
+                <div className="text-[11px] text-slate-300 space-y-1 bg-slate-950/50 p-2 rounded border border-rose-900/60">
+                  <p className="font-semibold text-rose-300">Merge Requests com conflito:</p>
+                  <ul className="list-disc list-inside space-y-0.5 font-mono">
+                    {conflictingMRs.map((m) => (
+                      <li key={m.id || m.iid}>
+                        MR !{m.iid} ({m.title}) no repositório {getMRProjectName(m)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-300">
+                  Não é possível realizar o merge automaticamente no GitLab até que os conflitos de código sejam resolvidos.
+                </p>
+              )}
               <div className="pt-2 mt-1 border-t border-rose-900/80 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-rose-300 font-medium">Devolver para correção com mensagem explicativa:</span>
+                <span className="text-[11px] text-rose-300 font-medium">
+                  Devolver para correção comentando no ClickUp:
+                </span>
                 <button
                   type="button"
                   onClick={handleQuickReturnToConflictCorrection}
@@ -354,7 +401,11 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   data-testid="quick-return-conflict-btn"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Retornar para Correção ("Conflito de Merge")</span>
+                  <span>
+                    {hasMultipleConflicts
+                      ? `Retornar (${conflictingMRs.length} MRs individualmente)`
+                      : 'Retornar para Correção ("Conflito de Merge")'}
+                  </span>
                 </button>
               </div>
             </div>

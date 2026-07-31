@@ -136,6 +136,13 @@ export function useReturnToCorrectionForPipeline() {
   });
 }
 
+export interface ConflictingMRInfo {
+  mrIid: number;
+  mrTitle?: string;
+  projectName?: string;
+  targetBranch?: string;
+}
+
 export function useReturnToCorrectionForConflict() {
   const tagTaskMutation = useTagTask();
   const updateStatusMutation = useUpdateTaskStatus();
@@ -145,6 +152,7 @@ export function useReturnToCorrectionForConflict() {
   return useMutation({
     mutationFn: async ({
       taskId,
+      conflictingMRs,
       mrIid,
       mrTitle,
       projectName,
@@ -152,29 +160,45 @@ export function useReturnToCorrectionForConflict() {
       comment,
     }: {
       taskId: string;
+      conflictingMRs?: ConflictingMRInfo[];
       mrIid?: number;
       mrTitle?: string;
       projectName?: string;
       targetBranch?: string;
       comment?: string;
     }) => {
-      const mrDetailsText = mrIid
-        ? `MR !${mrIid}${mrTitle ? ` (${mrTitle})` : ""}`
-        : "MR";
-      const projectText = projectName ? ` no repositório ${projectName}` : "";
-      const targetBranchText = targetBranch
-        ? ` com a branch de destino (${targetBranch})`
-        : "";
-      const commentText =
-        comment ||
-        `O Merge Request ${mrDetailsText}${projectText} possui conflitos de merge${targetBranchText}. Favor resolver os conflitos para dar sequência ao Code Review.`;
-
       await tagTaskMutation.mutateAsync({
         taskId,
         tag: "cr-front-end-corrigir",
       });
       await updateStatusMutation.mutateAsync({ taskId, status: "em correção" });
-      await postCommentMutation.mutateAsync({ taskId, commentText });
+
+      const items: ConflictingMRInfo[] =
+        conflictingMRs && conflictingMRs.length > 0
+          ? conflictingMRs
+          : mrIid
+          ? [{ mrIid, mrTitle, projectName, targetBranch }]
+          : [];
+
+      if (items.length > 0) {
+        for (const item of items) {
+          const mrDetailsText = `MR !${item.mrIid}${item.mrTitle ? ` (${item.mrTitle})` : ""}`;
+          const projectText = item.projectName ? ` no repositório ${item.projectName}` : "";
+          const targetBranchText = item.targetBranch
+            ? ` com a branch de destino (${item.targetBranch})`
+            : "";
+          const extraComment = comment ? `\n\nObservação adicional: ${comment}` : "";
+
+          const commentText = `O Merge Request ${mrDetailsText}${projectText} possui conflitos de merge${targetBranchText}. Favor resolver os conflitos para dar sequência ao Code Review.${extraComment}`;
+
+          await postCommentMutation.mutateAsync({ taskId, commentText });
+        }
+      } else {
+        const commentText =
+          comment ||
+          "A tarefa possui conflitos de merge nos Merge Requests. Favor resolver os conflitos para dar sequência ao Code Review.";
+        await postCommentMutation.mutateAsync({ taskId, commentText });
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
