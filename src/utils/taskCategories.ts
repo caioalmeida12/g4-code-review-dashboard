@@ -1,6 +1,11 @@
 import type { ClickUpTask } from '../types/task';
 
-export type TaskCategory = 'CORRECAO' | 'PENDENTE' | 'PARCIAL' | 'OK';
+export type TaskCategory =
+  | 'CORRECAO'
+  | 'PENDENTE'
+  | 'PARCIAL'
+  | 'OK_FRONT'
+  | 'OK_MIXED';
 
 export interface TaskCategoryInfo {
   id: TaskCategory;
@@ -33,44 +38,89 @@ export const TASK_CATEGORIES: Record<TaskCategory, TaskCategoryInfo> = {
   },
   PARCIAL: {
     id: 'PARCIAL',
-    label: '🔄 FRONT OK (AGUARDANDO BACKEND)',
-    badge: '🔄 FRONT OK (AGUARDANDO BACKEND)',
+    label: '🔄 CR FRONT-END OK (FRONT+BACK - PENDENTE BACK)',
+    badge: '🔄 CR FRONT-END OK (FRONT+BACK - PENDENTE BACK)',
     order: 3,
-    bgClass: 'bg-cyan-950/60',
-    borderClass: 'border-cyan-800/80',
-    textClass: 'text-cyan-400',
+    bgClass: 'bg-purple-950/60',
+    borderClass: 'border-purple-800/80',
+    textClass: 'text-purple-400',
   },
-  OK: {
-    id: 'OK',
-    label: '✅ CR 100% OK (PRONTA QA)',
-    badge: '✅ CR 100% OK (PRONTA QA)',
+  OK_FRONT: {
+    id: 'OK_FRONT',
+    label: '✅ CR 100% OK (APENAS FRONT-END)',
+    badge: '✅ CR 100% OK (APENAS FRONT-END)',
     order: 4,
     bgClass: 'bg-emerald-950/60',
     borderClass: 'border-emerald-800/80',
     textClass: 'text-emerald-400',
   },
+  OK_MIXED: {
+    id: 'OK_MIXED',
+    label: '✅ CR 100% OK (FRONT + BACK)',
+    badge: '✅ CR 100% OK (FRONT + BACK)',
+    order: 5,
+    bgClass: 'bg-teal-950/60',
+    borderClass: 'border-teal-800/80',
+    textClass: 'text-teal-400',
+  },
 };
 
 export function getTaskCategory(task: ClickUpTask): TaskCategory {
-  const tags = (task.tags || []).map((t) => t.name.toLowerCase());
-  const hasFrontOk = tags.includes('cr-front-end-ok') || tags.includes('cr-front-ok');
-  const hasBackOk = tags.includes('cr-backend-ok') || tags.includes('cr-back-ok');
-  const hasCorrigir = tags.some(
-    (tag) => tag.includes('corrigir') || tag.includes('pendencia') || tag.includes('pendência')
+  const tags = (task.tags || []).map((t) =>
+    (typeof t === 'string' ? t : t.name || '').toLowerCase().trim()
   );
-  const isOnlyFront =
-    !hasBackOk && (hasFrontOk || tags.some((t) => t.includes('front-end')));
 
+  const hasFrontOk =
+    Boolean(task.has_front_ok) ||
+    tags.some(
+      (t) =>
+        t === 'cr-front-end-ok' ||
+        t === 'cr-front-ok' ||
+        t === 'cr-frontend-ok' ||
+        t === 'front-end-ok'
+    );
+
+  const hasBackOk =
+    Boolean(task.has_back_ok) ||
+    tags.some(
+      (t) =>
+        t === 'cr-back-end-ok' ||
+        t === 'cr-backend-ok' ||
+        t === 'cr-back-ok' ||
+        t === 'back-end-ok'
+    );
+
+  const hasCorrigir = tags.some(
+    (tag) =>
+      tag.includes('corrigir') ||
+      tag.includes('pendencia') ||
+      tag.includes('pendência')
+  );
+
+  const isMixed =
+    Boolean(task.is_mixed || task.touches_backend) ||
+    tags.some(
+      (t) =>
+        t.includes('back-end') ||
+        t.includes('backend') ||
+        t === 'be'
+    );
+
+  // Se já possui aprovação do Front-end (cr-front-end-ok), a aprovação do front é soberana
+  // em relação a tags antigas de correção (cr-front-end-corrigir).
   if (hasFrontOk) {
-    if (hasBackOk || isOnlyFront) {
-      return 'OK';
+    if (isMixed) {
+      if (hasBackOk) {
+        return 'OK_MIXED';
+      }
+      return 'PARCIAL';
     }
-    return 'PARCIAL';
-  } else if (hasCorrigir) {
-    return 'CORRECAO';
-  } else if (hasBackOk) {
-    return 'PARCIAL';
-  } else {
-    return 'PENDENTE';
+    return 'OK_FRONT';
   }
+
+  if (hasCorrigir) {
+    return 'CORRECAO';
+  }
+
+  return 'PENDENTE';
 }

@@ -961,6 +961,13 @@ export function crDevServerPlugin(): PluginOption {
             invalidateTaskScanCache(taskId);
             try {
               const clickupRes = await clickupRequest(`/task/${taskId}/tag/${encodeURIComponent(tag)}`, req.method, null, 5000);
+              if (req.method === 'POST') {
+                if (tag === 'cr-front-end-ok') {
+                  clickupRequest(`/task/${taskId}/tag/${encodeURIComponent('cr-front-end-corrigir')}`, 'DELETE', null, 5000).catch(() => null);
+                } else if (tag === 'cr-front-end-corrigir') {
+                  clickupRequest(`/task/${taskId}/tag/${encodeURIComponent('cr-front-end-ok')}`, 'DELETE', null, 5000).catch(() => null);
+                }
+              }
               res.setHeader('Content-Type', 'application/json');
               return res.end(JSON.stringify({ success: true, taskId, tag, details: clickupRes }));
             } catch (err: any) {
