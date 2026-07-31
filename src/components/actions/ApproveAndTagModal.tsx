@@ -9,6 +9,7 @@ import {
 } from '../../hooks/entities/useCRActions';
 import { useTaskMRs, useMRPipeline } from '../../hooks/entities/useMRs';
 import { useTasks } from '../../hooks/entities/useTasks';
+import { getMRProjectName } from '../../utils/mrUtils';
 import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers, MessageSquare } from 'lucide-react';
 
 interface ApproveAndTagModalProps {
@@ -82,7 +83,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   useEffect(() => {
     setApproveMr(!isReject);
     setSelectedTag(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
-    setAddComment(false);
+    setAddComment(isReject);
     setCommentText('');
     if (!isReject && needsBackendOk) {
       setTargetStatus('code review');
@@ -136,11 +137,13 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const handleQuickReturnToConflictCorrection = async () => {
     setIsSubmitting(true);
     setErrorMsg(null);
+    const projectName = targetMr ? getMRProjectName(targetMr) : undefined;
     try {
       await returnToCorrectionForConflictMutation.mutateAsync({
         taskId,
         mrIid: targetMr?.iid || mrIid,
         mrTitle: targetMr?.title,
+        projectName,
         targetBranch: targetMr?.target_branch,
         comment: addComment && commentText.trim() ? commentText.trim() : undefined,
       });
@@ -167,11 +170,14 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
         await tagTaskMutation.mutateAsync({ taskId, tag: selectedTag });
       }
 
-      if (addComment && commentText.trim()) {
-        await postCommentMutation.mutateAsync({
-          taskId,
-          commentText: commentText.trim(),
-        });
+      if (addComment) {
+        const textToSend = commentText.trim() || (isReject ? 'Tarefa retornada para correção no Code Review.' : '');
+        if (textToSend) {
+          await postCommentMutation.mutateAsync({
+            taskId,
+            commentText: textToSend,
+          });
+        }
       }
 
       await updateStatusMutation.mutateAsync({ taskId, status: targetStatus });
@@ -332,7 +338,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
               <div className="flex items-center gap-2 font-semibold text-xs text-rose-300">
                 <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
                 <span>
-                  Atenção: O Merge Request {targetMr ? `!${targetMr.iid}` : ''} possui conflitos de merge com a branch de destino ({targetMr?.target_branch || 'target'})!
+                  Atenção: O Merge Request {targetMr ? `!${targetMr.iid}` : ''} ({targetMr ? getMRProjectName(targetMr) : 'Projeto G4'}) possui conflitos de merge com a branch de destino ({targetMr?.target_branch || 'target'})!
                 </span>
               </div>
               <p className="text-[11px] text-slate-300">

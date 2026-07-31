@@ -356,10 +356,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
       { wrapper: Wrapper }
     );
 
-    expect(screen.getByTestId('add-comment-checkbox')).not.toBeChecked();
-
-    // Marcar checkbox e escrever comentário
-    await user.click(screen.getByTestId('add-comment-checkbox'));
+    expect(screen.getByTestId('add-comment-checkbox')).toBeChecked();
     expect(screen.getByTestId('modal-comment-textarea')).toBeInTheDocument();
 
     const textarea = screen.getByTestId('modal-comment-textarea');

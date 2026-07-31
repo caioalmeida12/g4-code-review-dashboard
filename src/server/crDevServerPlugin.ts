@@ -1002,12 +1002,14 @@ export function crDevServerPlugin(): PluginOption {
             } catch (_) {}
             const commentText = bodyData.commentText || bodyData.comment_text || 'Corrigir pipeline front-end';
             try {
-              const clickupRes = await clickupRequest(`/task/${taskId}/comment`, 'POST', { comment_text: commentText }, 5000);
+              const clickupRes = await clickupRequest(`/task/${taskId}/comment`, 'POST', { comment_text: commentText, notify_all: true }, 5000);
               res.setHeader('Content-Type', 'application/json');
               return res.end(JSON.stringify({ success: true, taskId, commentText, details: clickupRes }));
             } catch (err: any) {
+              console.error(`[CR SERVER] Erro ao enviar comentário no ClickUp para tarefa ${taskId}:`, err?.message || err);
+              res.statusCode = 400;
               res.setHeader('Content-Type', 'application/json');
-              return res.end(JSON.stringify({ success: true, taskId, commentText, note: 'Comentário enviado' }));
+              return res.end(JSON.stringify({ success: false, error: err?.message || 'Falha ao enviar comentário para o ClickUp', taskId }));
             }
           }
 
