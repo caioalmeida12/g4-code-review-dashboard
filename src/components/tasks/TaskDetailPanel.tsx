@@ -19,10 +19,11 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  Loader2,
 } from 'lucide-react';
 
 interface TaskDetailPanelProps {
-  onOpenApproveModal?: (taskId: string, customId?: string, mrIid?: number) => void;
+  onOpenApproveModal?: (taskId: string, customId?: string, mrIid?: number, withoutAdvancing?: boolean) => void;
   onOpenCorrectionModal?: (taskId: string, customId?: string, mrIid?: number) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
@@ -36,7 +37,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 }) => {
   const { taskId, status, mrId, setMrId } = useTaskUrlParams();
   const { tasks } = useTasks({ status });
-  const { mrs: taskMrs } = useTaskMRs(taskId);
+  const { mrs: taskMrs, isFetching: isMRsFetching } = useTaskMRs(taskId);
   const [activeTab, setActiveTab] = useState<'details' | 'diff' | 'pipeline'>('details');
 
   const selectedTask = tasks.find((t) => t.id === taskId);
@@ -111,12 +112,19 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
       data-testid="task-detail-panel"
     >
       {/* Header */}
-      <div className="p-4 border-b border-slate-800 bg-slate-950/40">
+      <div className="p-4 border-b border-slate-800 bg-slate-950/40 relative">
+        {/* Top Loading Progress Line */}
+        {isMRsFetching && (
+          <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600 animate-pulse z-10" />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs font-bold text-blue-400">
               {selectedTask.custom_id || selectedTask.id}
             </span>
+            {isMRsFetching && (
+              <Loader2 className="w-3.5 h-3.5 text-blue-400 animate-spin" />
+            )}
             {isValidMrId && numericMrIid && (
               <span
                 className={`px-2 py-0.5 rounded text-[11px] font-mono border ${
@@ -134,20 +142,39 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           {/* Action Buttons in Header */}
           <div className="flex flex-wrap items-center gap-2">
             {onOpenApproveModal && (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenApproveModal(
-                    selectedTask.id,
-                    selectedTask.custom_id || undefined,
-                    numericMrIid ? numericMrIid : undefined
-                  )
-                }
-                className="inline-flex items-center gap-1.5 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-semibold px-3 py-1 rounded transition-colors shadow-sm shadow-emerald-600/20"
-                data-testid="approve-and-move-btn"
-              >
-                <CheckCircle className="w-3.5 h-3.5" /> Aprovar e Mover
-              </button>
+              <div className="inline-flex items-center rounded overflow-hidden shadow-sm shadow-emerald-600/20">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenApproveModal(
+                      selectedTask.id,
+                      selectedTask.custom_id || undefined,
+                      numericMrIid ? numericMrIid : undefined,
+                      false
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-semibold px-3 py-1 transition-colors"
+                  data-testid="approve-and-move-btn"
+                >
+                  <CheckCircle className="w-3.5 h-3.5" /> Aprovar e Mover
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenApproveModal(
+                      selectedTask.id,
+                      selectedTask.custom_id || undefined,
+                      numericMrIid ? numericMrIid : undefined,
+                      true
+                    )
+                  }
+                  className="inline-flex items-center gap-1 text-xs text-emerald-100 bg-emerald-700 hover:bg-emerald-600 font-medium px-2.5 py-1 border-l border-emerald-500/50 transition-colors"
+                  title="Marcar como aprovado com tag no ClickUp, sem aprovar no GitLab e sem mover status (ex: pipelines sem runner)"
+                  data-testid="approve-without-advancing-btn"
+                >
+                  (Sem Avançar)
+                </button>
+              </div>
             )}
 
             {onOpenCorrectionModal && (

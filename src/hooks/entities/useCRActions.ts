@@ -206,3 +206,22 @@ export function useReturnToCorrectionForConflict() {
     },
   });
 }
+
+export function useRetryMRPipeline() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ mrIid, projectPath }: { mrIid: number; projectPath?: string }) => {
+      const query = projectPath ? `?projectPath=${encodeURIComponent(projectPath)}` : "";
+      const res = await fetch(`/api/gitlab/mrs/${mrIid}/pipeline/retry${query}`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Falha ao acionar/reiniciar pipeline no GitLab");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mrs"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+}

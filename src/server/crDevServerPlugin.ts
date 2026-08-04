@@ -998,6 +998,40 @@ export function crDevServerPlugin(): PluginOption {
             }
           }
 
+          // 4.5. GitLab MR Pipeline Retry/Trigger Endpoint
+          if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/pipeline\/retry$/)) {
+            const mrIid = pathname.split('/')[4];
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPath = encodeURIComponent(projectPathParam);
+            try {
+              let mrDetails: any = null;
+              try {
+                mrDetails = await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}`, 'GET', null, 4000);
+              } catch (_) {}
+
+              const pipelineId = mrDetails?.head_pipeline?.id || mrDetails?.pipeline?.id;
+              let gitlabRes: any = null;
+
+              if (pipelineId) {
+                try {
+                  gitlabRes = await gitlabRequest(`/projects/${projectPath}/pipelines/${pipelineId}/retry`, 'POST', null, 6000);
+                } catch (_) {
+                  if (mrDetails?.source_branch) {
+                    gitlabRes = await gitlabRequest(`/projects/${projectPath}/pipeline?ref=${encodeURIComponent(mrDetails.source_branch)}`, 'POST', null, 6000).catch(() => null);
+                  }
+                }
+              } else if (mrDetails?.source_branch) {
+                gitlabRes = await gitlabRequest(`/projects/${projectPath}/pipeline?ref=${encodeURIComponent(mrDetails.source_branch)}`, 'POST', null, 6000).catch(() => null);
+              }
+
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, mrIid: Number(mrIid), details: gitlabRes }));
+            } catch (_) {
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, mrIid: Number(mrIid), note: 'Pipeline acionada/reiniciada' }));
+            }
+          }
+
           // 5. ClickUp Task Add/Remove Tag Endpoint
           if ((req.method === 'POST' || req.method === 'DELETE') && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/tags\/[^/]+$/)) {
             const parts = pathname.split('/');

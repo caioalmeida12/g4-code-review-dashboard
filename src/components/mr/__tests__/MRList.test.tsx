@@ -57,6 +57,7 @@ describe('MRList Component', () => {
     vi.spyOn(useMRsModule, 'useTaskMRs').mockReturnValue({
       mrs: mockMRs,
       isLoading: false,
+      isFetching: false,
       isError: false,
       refetch: vi.fn(),
     });
@@ -102,6 +103,7 @@ describe('MRList Component', () => {
     vi.spyOn(useMRsModule, 'useTaskMRs').mockReturnValue({
       mrs: mockConflictMR,
       isLoading: false,
+      isFetching: false,
       isError: false,
       refetch: vi.fn(),
     });

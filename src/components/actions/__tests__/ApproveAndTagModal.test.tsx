@@ -447,4 +447,89 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
       expect(handleClose).toHaveBeenCalled();
     });
   });
+
+  it('deve permitir aprovar sem avançar (desmarcando GitLab MR e mantendo status em Code Review)', async () => {
+    const user = userEvent.setup();
+    const handleClose = vi.fn();
+    const handleSuccess = vi.fn();
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="86851abc1"
+        taskCustomId="FLEX-101"
+        mrIid={101}
+        onClose={handleClose}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const checkbox = screen.getByTestId('without-advancing-checkbox');
+    expect(checkbox).not.toBeChecked();
+
+    await user.click(checkbox);
+
+    expect(checkbox).toBeChecked();
+    expect(screen.getByLabelText(/Aprovar MR #101 no GitLab/i)).toBeDisabled();
+    expect(screen.getByTestId('status-select')).toHaveValue('code review');
+
+    const submitBtn = screen.getByTestId('confirm-approve-btn');
+    await user.click(submitBtn);
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClose).toHaveBeenCalled();
+    });
+  });
+
+  it('deve inicializar no modo sem avançar quando a prop initialWithoutAdvancing for verdadeira', () => {
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="86851abc1"
+        taskCustomId="FLEX-101"
+        mrIid={101}
+        initialWithoutAdvancing={true}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    expect(screen.getByTestId('without-advancing-checkbox')).toBeChecked();
+    expect(screen.getByLabelText(/Aprovar MR #101 no GitLab/i)).toBeDisabled();
+    expect(screen.getByTestId('status-select')).toHaveValue('code review');
+  });
+
+  it('deve alternar para aprovação sem avançar via botão rápido na mensagem de warning da pipeline', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createTestWrapper();
+
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="task-2"
+        taskCustomId="JUL002"
+        mrIid={102}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-warning-banner')).toBeInTheDocument();
+    });
+
+    const quickApproveBtn = screen.getByTestId('quick-approve-without-advancing-btn');
+    await user.click(quickApproveBtn);
+
+    expect(screen.getByTestId('without-advancing-checkbox')).toBeChecked();
+    expect(screen.getByTestId('status-select')).toHaveValue('code review');
+    expect(screen.getByTestId('confirm-approve-btn')).not.toBeDisabled();
+  });
 });

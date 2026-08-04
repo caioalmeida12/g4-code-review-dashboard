@@ -35,6 +35,22 @@ export const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
     }
   };
 
+  const handleBatchApproveWithoutAdvancing = async () => {
+    setIsProcessing(true);
+    try {
+      for (const taskId of selectedTaskIds) {
+        await tagTaskMutation.mutateAsync({ taskId, tag: 'cr-front-end-ok' });
+        await updateStatusMutation.mutateAsync({ taskId, status: 'code review' });
+      }
+      onSuccess();
+      onClearSelection();
+    } catch (err) {
+      console.error('Erro na ação em lote sem avançar:', err);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   return (
     <div
       className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/90 border border-slate-700/80 shadow-2xl rounded-full px-5 py-2.5 backdrop-blur-md flex items-center gap-4 text-xs animate-in slide-in-from-bottom duration-300"
@@ -67,6 +83,24 @@ export const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
             <>
               <CheckCheck className="w-4 h-4" />
               Aprovar Selecionadas
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleBatchApproveWithoutAdvancing}
+          disabled={isProcessing}
+          data-testid="batch-approve-without-advancing-btn"
+          className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-600/40 font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+          title="Adiciona tag cr-front-end-ok no ClickUp mantendo o status em Code Review e sem aprovar no GitLab"
+        >
+          {isProcessing ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <>
+              <CheckCheck className="w-4 h-4 text-emerald-400" />
+              Aprovar (Sem Avançar)
             </>
           )}
         </button>

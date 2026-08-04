@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { GitLabMR, MRFileDiff, PipelineDetail } from '../../types/mr';
 
 export interface MRComment {
@@ -117,12 +117,12 @@ export const useTaskMRs = (taskId: string) => {
     queryKey: mrQueryKeys.byTask(taskId),
     queryFn: () => fetchTaskMRs(taskId),
     enabled: Boolean(taskId),
-    placeholderData: keepPreviousData,
   });
 
   return {
     mrs: query.data ?? [],
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     isError: query.isError,
     refetch: query.refetch,
   };
@@ -133,12 +133,12 @@ export const useMRDiffs = (mrIid: number, projectPath?: string) => {
     queryKey: mrQueryKeys.diffs(mrIid, projectPath),
     queryFn: () => fetchMRDiffs(mrIid, projectPath),
     enabled: Boolean(mrIid),
-    placeholderData: keepPreviousData,
   });
 
   return {
     diffs: query.data ?? [],
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     isError: query.isError,
     refetch: query.refetch,
   };
@@ -149,12 +149,12 @@ export const useMRComments = (mrIid: number, projectPath?: string) => {
     queryKey: mrQueryKeys.comments(mrIid, projectPath),
     queryFn: () => fetchMRComments(mrIid, projectPath),
     enabled: Boolean(mrIid),
-    placeholderData: keepPreviousData,
   });
 
   return {
     comments: query.data ?? [],
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     isError: query.isError,
     refetch: query.refetch,
   };
@@ -225,12 +225,12 @@ export const useMRViewedFiles = (mrIid: number, projectPath?: string) => {
     queryKey: mrQueryKeys.viewedFiles(mrIid, projectPath),
     queryFn: () => fetchMRViewedFiles(mrIid, projectPath),
     enabled: Boolean(mrIid),
-    placeholderData: keepPreviousData,
   });
 
   return {
     viewedFiles: query.data ?? [],
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     refetch: query.refetch,
   };
 };
@@ -294,12 +294,12 @@ export const useMRPipeline = (mrIid: number, projectPath?: string) => {
     queryFn: () => fetchMRPipeline(mrIid, projectPath),
     enabled: Boolean(mrIid),
     retry: false,
-    placeholderData: keepPreviousData,
   });
 
   return {
     pipeline: query.data ?? null,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     isError: query.isError,
     refetch: query.refetch,
   };

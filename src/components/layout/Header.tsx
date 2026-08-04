@@ -1,13 +1,19 @@
 import React from 'react';
-import { GitPullRequest, RefreshCw, ShieldCheck, Loader2 } from 'lucide-react';
+import { GitPullRequest, RefreshCw, ShieldCheck, Loader2, Zap } from 'lucide-react';
 
 interface HeaderProps {
   taskCount: number;
   isFetching?: boolean;
   onRefresh: () => void;
+  onOpenFlushModal?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ taskCount, isFetching = false, onRefresh }) => {
+export const Header: React.FC<HeaderProps> = ({
+  taskCount,
+  isFetching = false,
+  onRefresh,
+  onOpenFlushModal,
+}) => {
   return (
     <header className="relative bg-slate-950 border-b border-slate-800 px-6 py-3 flex items-center justify-between shadow-md overflow-hidden">
       {/* Top Loading Progress Line */}
@@ -40,7 +46,7 @@ export const Header: React.FC<HeaderProps> = ({ taskCount, isFetching = false, o
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
           <span>
@@ -48,6 +54,19 @@ export const Header: React.FC<HeaderProps> = ({ taskCount, isFetching = false, o
             <strong className="text-slate-200 font-semibold">{taskCount}</strong>
           </span>
         </div>
+
+        {onOpenFlushModal && (
+          <button
+            type="button"
+            onClick={onOpenFlushModal}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white transition-all flex items-center gap-1.5 text-xs font-semibold shadow-md shadow-amber-600/20"
+            title="Executar Flush em lote: checa pipelines, dispara pendentes e avança aprovadas para QA"
+            data-testid="flush-btn"
+          >
+            <Zap className="w-3.5 h-3.5 fill-white text-white" />
+            <span>Flush Pipelines</span>
+          </button>
+        )}
 
         <button
           type="button"

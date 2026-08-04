@@ -60,4 +60,29 @@ describe('BatchActionsBar Component (Slice 6)', () => {
       expect(handleClear).toHaveBeenCalled();
     });
   });
+
+  it('deve executar a aprovação em lote sem avançar status ao clicar em Aprovar (Sem Avançar)', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createTestWrapper();
+    const handleClear = vi.fn();
+    const handleSuccess = vi.fn();
+
+    render(
+      <BatchActionsBar
+        selectedTaskIds={['86851abc1', '86851abc2']}
+        onClearSelection={handleClear}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const btn = screen.getByTestId('batch-approve-without-advancing-btn');
+    expect(btn).toBeInTheDocument();
+    await user.click(btn);
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClear).toHaveBeenCalled();
+    });
+  });
 });

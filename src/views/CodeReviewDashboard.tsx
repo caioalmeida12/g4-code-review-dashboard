@@ -6,6 +6,7 @@ import { TaskTable } from '../components/tasks/TaskTable';
 import { TaskDetailPanel } from '../components/tasks/TaskDetailPanel';
 import { ApproveAndTagModal } from '../components/actions/ApproveAndTagModal';
 import { BatchActionsBar } from '../components/actions/BatchActionsBar';
+import { FlushModal } from '../components/actions/FlushModal';
 import { useQueryClient } from '@tanstack/react-query';
 
 export const CodeReviewDashboard: React.FC = () => {
@@ -18,11 +19,13 @@ export const CodeReviewDashboard: React.FC = () => {
 
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [isFlushOpen, setIsFlushOpen] = useState<boolean>(false);
   const [modalTask, setModalTask] = useState<{
     mode: 'approve' | 'reject';
     taskId: string;
     taskCustomId?: string;
     mrIid?: number;
+    withoutAdvancing?: boolean;
   } | null>(null);
 
   const selectedTask = tasks.find((t) => t.id === taskId) || null;
@@ -32,8 +35,13 @@ export const CodeReviewDashboard: React.FC = () => {
     queryClient.invalidateQueries();
   };
 
-  const handleOpenApproveModal = (taskId: string, customId?: string, mrIid?: number) => {
-    setModalTask({ mode: 'approve', taskId, taskCustomId: customId, mrIid });
+  const handleOpenApproveModal = (
+    taskId: string,
+    customId?: string,
+    mrIid?: number,
+    withoutAdvancing?: boolean
+  ) => {
+    setModalTask({ mode: 'approve', taskId, taskCustomId: customId, mrIid, withoutAdvancing });
   };
 
   const handleOpenCorrectionModal = (taskId: string, customId?: string, mrIid?: number) => {
@@ -44,7 +52,12 @@ export const CodeReviewDashboard: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      <Header taskCount={tasks.length} isFetching={isFetching} onRefresh={handleRefresh} />
+      <Header
+        taskCount={tasks.length}
+        isFetching={isFetching}
+        onRefresh={handleRefresh}
+        onOpenFlushModal={() => setIsFlushOpen(true)}
+      />
 
       <main className="flex-1 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-hidden">
         {/* Left Column: Task Table */}
@@ -92,10 +105,18 @@ export const CodeReviewDashboard: React.FC = () => {
           taskId={modalTask.taskId}
           taskCustomId={modalTask.taskCustomId}
           mrIid={modalTask.mrIid}
+          initialWithoutAdvancing={modalTask.withoutAdvancing}
           onClose={() => setModalTask(null)}
           onSuccess={() => handleRefresh()}
         />
       )}
+
+      {/* Flush Processing Modal */}
+      <FlushModal
+        isOpen={isFlushOpen}
+        onClose={() => setIsFlushOpen(false)}
+        onSuccess={() => handleRefresh()}
+      />
 
       {/* Floating Batch Actions Bar */}
       <BatchActionsBar

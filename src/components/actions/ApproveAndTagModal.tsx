@@ -18,6 +18,7 @@ interface ApproveAndTagModalProps {
   taskId: string;
   taskCustomId?: string;
   mrIid?: number;
+  initialWithoutAdvancing?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -28,14 +29,18 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   taskId,
   taskCustomId,
   mrIid,
+  initialWithoutAdvancing = false,
   onClose,
   onSuccess,
 }) => {
   const isReject = mode === 'reject';
-  const [approveMr, setApproveMr] = useState(!isReject);
+  const [withoutAdvancing, setWithoutAdvancing] = useState(!isReject && Boolean(initialWithoutAdvancing));
+  const [approveMr, setApproveMr] = useState(!isReject && !initialWithoutAdvancing);
   const [addTag, setAddTag] = useState(true);
   const [selectedTag, setSelectedTag] = useState(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
-  const [targetStatus, setTargetStatus] = useState(isReject ? 'em correção' : 'qa');
+  const [targetStatus, setTargetStatus] = useState(
+    isReject ? 'em correção' : initialWithoutAdvancing ? 'code review' : 'qa'
+  );
   const [addComment, setAddComment] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [confirmUnfinishedPipeline, setConfirmUnfinishedPipeline] = useState(false);
@@ -81,18 +86,33 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const hasMrButNoPipelineData = Boolean(targetMr) && !pipelineStatus && !isPipelineDataLoading;
 
   useEffect(() => {
-    setApproveMr(!isReject);
+    const isAdvancingOff = !isReject && Boolean(initialWithoutAdvancing);
+    setWithoutAdvancing(isAdvancingOff);
+    setApproveMr(isAdvancingOff ? false : !isReject);
     setSelectedTag(isReject ? 'cr-front-end-corrigir' : 'cr-front-end-ok');
     setAddComment(isReject);
     setCommentText('');
-    if (!isReject && needsBackendOk) {
+    if (isAdvancingOff) {
+      setTargetStatus('code review');
+    } else if (!isReject && needsBackendOk) {
       setTargetStatus('code review');
     } else {
       setTargetStatus(isReject ? 'em correção' : 'qa');
     }
     setConfirmUnfinishedPipeline(false);
     setConfirmMissingBackend(false);
-  }, [mode, isReject, taskId, isOpen, needsBackendOk]);
+  }, [mode, isReject, taskId, isOpen, needsBackendOk, initialWithoutAdvancing]);
+
+  const handleWithoutAdvancingToggle = (checked: boolean) => {
+    setWithoutAdvancing(checked);
+    if (checked) {
+      setApproveMr(false);
+      setTargetStatus('code review');
+    } else {
+      setApproveMr(!isReject && Boolean(mrIid));
+      setTargetStatus(needsBackendOk ? 'code review' : 'qa');
+    }
+  };
 
   const isMovingToQA = (targetStatus === 'qa' || targetStatus === 'aprovado') && !isReject;
   const isPipelineUnfinishedOrFailed =
@@ -267,15 +287,36 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
           {/* Action Checkboxes */}
           <div className="space-y-3 bg-slate-950/40 p-3 rounded-lg border border-slate-800/60">
+            {!isReject && (
+              <label className="flex items-start gap-3 cursor-pointer pb-2.5 border-b border-slate-800/60">
+                <input
+                  type="checkbox"
+                  checked={withoutAdvancing}
+                  onChange={(e) => handleWithoutAdvancingToggle(e.target.checked)}
+                  className="rounded border-slate-700 text-blue-500 focus:ring-blue-400 bg-slate-900 w-4 h-4 mt-0.5"
+                  data-testid="without-advancing-checkbox"
+                />
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-slate-100 font-semibold text-xs flex items-center gap-1.5">
+                    Aprovar sem avançar (Sem aprovar no GitLab / Manter em Code Review)
+                  </span>
+                  <span className="text-[11px] text-slate-400 leading-snug">
+                    Apenas insere a tag de aprovação no ClickUp, sem aprovar o MR no GitLab e sem mover para QA (útil para quando as pipelines falham por falta de runner).
+                  </span>
+                </div>
+              </label>
+            )}
+
             {mrIid && (
               <label className="flex items-center gap-3 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={approveMr}
                   onChange={(e) => setApproveMr(e.target.checked)}
-                  className="rounded border-slate-700 text-blue-600 focus:ring-blue-500 bg-slate-900 w-4 h-4"
+                  disabled={withoutAdvancing}
+                  className="rounded border-slate-700 text-blue-600 focus:ring-blue-500 bg-slate-900 w-4 h-4 disabled:opacity-40"
                 />
-                <div className="flex items-center gap-2 text-slate-200 font-medium">
+                <div className={`flex items-center gap-2 font-medium ${withoutAdvancing ? 'text-slate-500' : 'text-slate-200'}`}>
                   <GitPullRequest className="w-3.5 h-3.5 text-blue-400" />
                   <span>Aprovar MR #{mrIid} no GitLab</span>
                 </div>
@@ -436,9 +477,19 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
               <p className="text-[11px] text-slate-300">
                 Avançar esta tarefa para Homologação sem a pipeline ter passado com sucesso pode introduzir erros no ambiente de QA.
               </p>
-              {pipelineStatus === 'failed' && (
-                <div className="pt-2 mt-1 border-t border-rose-900/60 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-rose-300 font-medium">Ou devolva diretamente para o dev:</span>
+              <div className="pt-2 mt-1 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2">
+                {!withoutAdvancing && (
+                  <button
+                    type="button"
+                    onClick={() => handleWithoutAdvancingToggle(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-700 hover:bg-blue-600 text-white rounded text-xs font-semibold shadow transition-colors"
+                    data-testid="quick-approve-without-advancing-btn"
+                  >
+                    <CheckCircle className="w-3.5 h-3.5" />
+                    <span>Aprovar sem avançar (Sem runner / Manter em CR)</span>
+                  </button>
+                )}
+                {pipelineStatus === 'failed' && (
                   <button
                     type="button"
                     onClick={handleQuickReturnToCorrection}
@@ -447,10 +498,10 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                     data-testid="quick-return-to-correction-btn"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Retornar para Correção ("Corrigir pipeline front-end")</span>
+                    <span>Retornar para Correção</span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
               {isMovingToQA && (
                 <label className="flex items-start gap-2.5 cursor-pointer mt-1 pt-2 border-t border-slate-800/60">
                   <input

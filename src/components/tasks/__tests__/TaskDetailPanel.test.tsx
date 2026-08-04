@@ -88,9 +88,14 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('approve-and-move-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('approve-without-advancing-btn')).toBeInTheDocument();
       expect(screen.getByTestId('send-to-correction-btn')).toBeInTheDocument();
       expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
     });
+
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByTestId('approve-without-advancing-btn'));
+    expect(onApprove).toHaveBeenCalledWith('task-1', 'JUL001', 101, true);
   });
 
   it('deve alternar para a aba da Pipeline e renderizar o PipelineViewer ao clicar em tab-pipeline', async () => {
