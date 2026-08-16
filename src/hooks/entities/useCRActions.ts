@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 export interface ApproveMRParams {
   mrIid: number;
+  projectPath?: string;
 }
 
 export interface TagTaskParams {
@@ -18,8 +19,11 @@ export function useApproveMR() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ mrIid }: ApproveMRParams) => {
-      const res = await fetch(`/api/gitlab/mrs/${mrIid}/approve`, {
+    mutationFn: async ({ mrIid, projectPath }: ApproveMRParams) => {
+      const url = projectPath
+        ? `/api/gitlab/mrs/${mrIid}/approve?projectPath=${encodeURIComponent(projectPath)}`
+        : `/api/gitlab/mrs/${mrIid}/approve`;
+      const res = await fetch(url, {
         method: "POST",
       });
       if (!res.ok) throw new Error("Falha ao aprovar MR no GitLab");

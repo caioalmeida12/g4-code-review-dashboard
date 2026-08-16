@@ -31,8 +31,12 @@ function getGitLabToken(): string {
 }
 
 const env = loadMcpEnv();
+
+function getClickUpListId(): string {
+  const currentEnv = loadMcpEnv();
+  return currentEnv.CLICKUP_LIST_ID || process.env.CLICKUP_LIST_ID || '900300624021';
+}
 const CLICKUP_API_TOKEN = env.CLICKUP_API_TOKEN || '';
-const CLICKUP_LIST_ID = env.CLICKUP_LIST_ID || '';
 const GITLAB_TOKEN = getGitLabToken();
 const GITLAB_BASE_URL = 'https://git.g4flex.com.br:8081';
 
@@ -154,6 +158,38 @@ export function scanTaskText(text: string, analysis: { touchesFrontend: boolean;
 export const TASK_SCAN_CACHE_TTL = 30 * 60 * 1000;
 export const taskScanCache = new Map<string, { timestamp: number; analysis: TaskScanAnalysis }>();
 export const mrViewedFilesStore = new Map<string, Set<string>>();
+
+export const GITLAB_MR_CACHE_TTL = 30 * 1000;
+export const gitlabMrCache = new Map<string, { timestamp: number; data: any }>();
+
+export function getCachedGitLabMrDetails(projectPath: string, mrIid: string): Promise<any> {
+  const cacheKey = `${projectPath}:${mrIid}`;
+  const cached = gitlabMrCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < GITLAB_MR_CACHE_TTL) {
+    return Promise.resolve(cached.data);
+  }
+  return gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}`, 'GET', null, 2500)
+    .then((data) => {
+      if (data) {
+        gitlabMrCache.set(cacheKey, { timestamp: Date.now(), data });
+      }
+      return data;
+    })
+    .catch(() => null);
+}
+
+export function invalidateGitLabMrCache(mrIid?: string | number): void {
+  if (mrIid) {
+    const target = String(mrIid);
+    for (const key of gitlabMrCache.keys()) {
+      if (key.endsWith(`:${target}`)) {
+        gitlabMrCache.delete(key);
+      }
+    }
+  } else {
+    gitlabMrCache.clear();
+  }
+}
 
 export function findProjectPathByMrIid(mrIid: string | number): string | null {
   const targetId = String(mrIid);
@@ -520,6 +556,9 @@ export function crDevServerPlugin(): PluginOption {
           if (pathname === '/api/clickup/tasks') {
             const statusParam = reqUrl.searchParams.get('status') || 'code-review';
             const searchParam = reqUrl.searchParams.get('search') || '';
+            const includeBackendParam = reqUrl.searchParams.get('includeBackend');
+            const showBackendParam = reqUrl.searchParams.get('showBackend');
+            const includeBackend = includeBackendParam === 'true' || showBackendParam === 'true';
 
             const statusMap: Record<string, string> = {
               'code-review': 'code review',
@@ -529,9 +568,9 @@ export function crDevServerPlugin(): PluginOption {
             };
 
             const targetStatus = statusMap[statusParam] || statusParam;
-            let clickupPath = `/list/${CLICKUP_LIST_ID}/task`;
+            let clickupPath = `/list/${getClickUpListId()}/task?subtasks=true&include_closed=false`;
             if (targetStatus !== 'all') {
-              clickupPath += `?statuses[]=${encodeURIComponent(targetStatus)}`;
+              clickupPath += `&statuses[]=${encodeURIComponent(targetStatus)}`;
             }
 
             let clickupData: any = {};
@@ -542,90 +581,85 @@ export function crDevServerPlugin(): PluginOption {
             }
             const rawTasks = clickupData.tasks || [];
 
-            const taskScanResults = await mapConcurrently(rawTasks, 3, async (t: any) => {
+            const taskScanResults = await mapConcurrently(rawTasks, 15, async (t: any) => {
               const analysis = await scanTask(t);
               return { task: t, analysis };
             });
 
-            const filteredTasks = [];
-            for (const item of taskScanResults) {
+            const processedTasks = await mapConcurrently(taskScanResults, 10, async (item) => {
               const { task: t, analysis } = item;
-              if (!analysis.hasFrontendMR) {
-                // Rule 1: tarefas que nao contem MR de front-end nao devem ser listadas e recebem automaticamente a tag cr-front-end-ok
+              const shouldInclude = analysis.hasFrontendMR || includeBackend;
+
+              if (!shouldInclude) {
+                // Rule 1: tarefas que nao contem MR de front-end nao devem ser listadas quando includeBackend = false
                 if (!analysis.hasFrontEndOk) {
                   clickupRequest(`/task/${t.id}/tag/${encodeURIComponent('cr-front-end-ok')}`, 'POST', null, 5000).catch(() => null);
                 }
-              } else {
-                let hasConflicts = false;
-                let hasPipelineFailure = false;
-                let hasPipelineRunning = false;
-
-                if (analysis.mrs && analysis.mrs.length > 0) {
-                  await Promise.all(
-                    analysis.mrs.map(async (mr: any) => {
-                      const parsed = parseProjectAndIid(mr.url || mr);
-                      if (!parsed) return;
-                      const rawProjectPath = parsed.projectPath || `desenvolvimento/${mr.repo}`;
-                      const projectPath = encodeURIComponent(rawProjectPath);
-                      try {
-                        const mrDetails = await gitlabRequest(
-                          `/projects/${projectPath}/merge_requests/${parsed.mrIid}`,
-                          'GET',
-                          null,
-                          2500
-                        ).catch(() => null);
-
-                        if (mrDetails) {
-                          const isConflict =
-                            mrDetails.has_conflicts ??
-                            (mrDetails.merge_status === 'cannot_be_merged' || mrDetails.detailed_merge_status === 'conflict');
-                          if (isConflict) {
-                            hasConflicts = true;
-                          }
-
-                          const pipeStatus = mrDetails.head_pipeline?.status || mrDetails.pipeline?.status;
-                          if (pipeStatus === 'failed') {
-                            hasPipelineFailure = true;
-                          } else if (pipeStatus === 'running' || pipeStatus === 'pending') {
-                            hasPipelineRunning = true;
-                          }
-                        }
-                      } catch (_) {}
-                    })
-                  );
-                }
-
-                filteredTasks.push({
-                  id: t.id,
-                  custom_id: t.custom_id || null,
-                  name: t.name || 'Sem título',
-                  description: t.description || '',
-                  status: {
-                    status: t.status?.status || 'code review',
-                    color: t.status?.color || '#334155',
-                  },
-                  tags: (t.tags || []).map((tag: any) => ({
-                    name: tag.name,
-                    tag_bg: tag.tag_bg || '#334155',
-                    tag_fg: tag.tag_fg || '#ffffff',
-                  })),
-                  creator: {
-                    username: t.creator?.username || t.creator?.email || 'Sistema',
-                  },
-                  mr_urls: analysis.mrs.map((m: any) => m.url),
-                  url: t.url,
-                  touches_frontend: analysis.touchesFrontend,
-                  touches_backend: analysis.touchesBackend,
-                  is_mixed: analysis.isMixed,
-                  has_front_ok: analysis.hasFrontEndOk,
-                  has_back_ok: analysis.hasBackEndOk,
-                  has_conflicts: hasConflicts,
-                  has_pipeline_failure: hasPipelineFailure,
-                  has_pipeline_running: hasPipelineRunning,
-                });
+                return null;
               }
-            }
 
+              let hasConflicts = false;
+              let hasPipelineFailure = false;
+              let hasPipelineRunning = false;
+
+              if (analysis.mrs && analysis.mrs.length > 0) {
+                await Promise.all(
+                  analysis.mrs.map(async (mr: any) => {
+                    const parsed = parseProjectAndIid(mr.url || mr);
+                    if (!parsed) return;
+                    const rawProjectPath = parsed.projectPath || `desenvolvimento/${mr.repo}`;
+                    const mrDetails = await getCachedGitLabMrDetails(rawProjectPath, parsed.mrIid);
+
+                    if (mrDetails) {
+                      const isConflict =
+                        mrDetails.has_conflicts ??
+                        (mrDetails.merge_status === 'cannot_be_merged' || mrDetails.detailed_merge_status === 'conflict');
+                      if (isConflict) {
+                        hasConflicts = true;
+                      }
+
+                      const pipeStatus = mrDetails.head_pipeline?.status || mrDetails.pipeline?.status;
+                      if (pipeStatus === 'failed') {
+                        hasPipelineFailure = true;
+                      } else if (pipeStatus === 'running' || pipeStatus === 'pending') {
+                        hasPipelineRunning = true;
+                      }
+                    }
+                  })
+                );
+              }
+
+              return {
+                id: t.id,
+                custom_id: t.custom_id || null,
+                name: t.name || 'Sem título',
+                description: t.description || '',
+                status: {
+                  status: t.status?.status || 'code review',
+                  color: t.status?.color || '#334155',
+                },
+                tags: (t.tags || []).map((tag: any) => ({
+                  name: tag.name,
+                  tag_bg: tag.tag_bg || '#334155',
+                  tag_fg: tag.tag_fg || '#ffffff',
+                })),
+                creator: {
+                  username: t.creator?.username || t.creator?.email || 'Sistema',
+                },
+                mr_urls: analysis.mrs.map((m: any) => m.url),
+                url: t.url,
+                touches_frontend: analysis.touchesFrontend,
+                touches_backend: analysis.touchesBackend,
+                is_mixed: analysis.isMixed,
+                has_front_ok: analysis.hasFrontEndOk,
+                has_back_ok: analysis.hasBackEndOk,
+                has_conflicts: hasConflicts,
+                has_pipeline_failure: hasPipelineFailure,
+                has_pipeline_running: hasPipelineRunning,
+              };
+            });
+
+            const filteredTasks = processedTasks.filter(Boolean);
             let resultTasks = filteredTasks;
 
             if (searchParam.trim()) {
@@ -986,7 +1020,11 @@ export function crDevServerPlugin(): PluginOption {
           // 4. GitLab MR Approve Endpoint
           if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/approve$/)) {
             const mrIid = pathname.split('/')[4];
-            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            invalidateGitLabMrCache(mrIid);
+            let projectPathParam = reqUrl.searchParams.get('projectPath');
+            if (!projectPathParam) {
+              projectPathParam = findProjectPathByMrIid(mrIid) || 'desenvolvimento/flex-case-front-end';
+            }
             const projectPath = encodeURIComponent(projectPathParam);
             try {
               const gitlabRes = await gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/approve`, 'POST', null, 5000);
@@ -1001,6 +1039,7 @@ export function crDevServerPlugin(): PluginOption {
           // 4.5. GitLab MR Pipeline Retry/Trigger Endpoint
           if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/pipeline\/retry$/)) {
             const mrIid = pathname.split('/')[4];
+            invalidateGitLabMrCache(mrIid);
             const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
             const projectPath = encodeURIComponent(projectPathParam);
             try {

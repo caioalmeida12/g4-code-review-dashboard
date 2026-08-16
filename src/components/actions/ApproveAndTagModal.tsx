@@ -9,6 +9,7 @@ import {
 } from '../../hooks/entities/useCRActions';
 import { useTaskMRs, useMRPipeline } from '../../hooks/entities/useMRs';
 import { useTasks } from '../../hooks/entities/useTasks';
+import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getMRProjectName } from '../../utils/mrUtils';
 import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers, MessageSquare } from 'lucide-react';
 
@@ -48,8 +49,9 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const { tasks } = useTasks();
-  const currentTask = tasks.find((t) => t.id === taskId);
+  const { status, search, showBackend } = useTaskUrlParams();
+  const { tasks } = useTasks({ status, search, showBackend });
+  const currentTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
   const isMixed = Boolean(
     currentTask?.is_mixed ||
     currentTask?.touches_backend ||
@@ -212,8 +214,19 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
         return;
       }
 
-      if (approveMr && mrIid) {
-        await approveMRMutation.mutateAsync({ mrIid });
+      if (approveMr) {
+        const mrsToApprove = mrIid
+          ? taskMrs.filter((m) => m.iid === mrIid)
+          : taskMrs;
+
+        for (const m of mrsToApprove) {
+          if (m.iid) {
+            await approveMRMutation.mutateAsync({
+              mrIid: m.iid,
+              projectPath: m.project_path,
+            });
+          }
+        }
       }
 
       if (addTag && selectedTag) {
