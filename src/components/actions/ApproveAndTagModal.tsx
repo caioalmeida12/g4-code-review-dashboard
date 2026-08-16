@@ -214,6 +214,30 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
         return;
       }
 
+      // 1. Atualiza o status da tarefa no ClickUp (Ação principal)
+      await updateStatusMutation.mutateAsync({ taskId, status: targetStatus });
+
+      // 2. Atualiza a tag no ClickUp (se selecionada)
+      if (addTag && selectedTag) {
+        await tagTaskMutation.mutateAsync({ taskId, tag: selectedTag }).catch((err) => {
+          console.warn('[CR-WEB] Falha ao atualizar tag:', err?.message || err);
+        });
+      }
+
+      // 3. Posta o comentário no ClickUp (se informado)
+      if (addComment) {
+        const textToSend = commentText.trim() || (isReject ? 'Tarefa retornada para correção no Code Review.' : '');
+        if (textToSend) {
+          await postCommentMutation.mutateAsync({
+            taskId,
+            commentText: textToSend,
+          }).catch((err) => {
+            console.warn('[CR-WEB] Falha ao enviar comentário:', err?.message || err);
+          });
+        }
+      }
+
+      // 4. Aprova os MRs no GitLab (se habilitado)
       if (approveMr) {
         const mrsToApprove = mrIid
           ? taskMrs.filter((m) => m.iid === mrIid)
@@ -224,26 +248,12 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
             await approveMRMutation.mutateAsync({
               mrIid: m.iid,
               projectPath: m.project_path,
+            }).catch((err) => {
+              console.warn('[CR-WEB] Falha ao aprovar MR no GitLab:', err?.message || err);
             });
           }
         }
       }
-
-      if (addTag && selectedTag) {
-        await tagTaskMutation.mutateAsync({ taskId, tag: selectedTag });
-      }
-
-      if (addComment) {
-        const textToSend = commentText.trim() || (isReject ? 'Tarefa retornada para correção no Code Review.' : '');
-        if (textToSend) {
-          await postCommentMutation.mutateAsync({
-            taskId,
-            commentText: textToSend,
-          });
-        }
-      }
-
-      await updateStatusMutation.mutateAsync({ taskId, status: targetStatus });
 
       onSuccess();
       onClose();

@@ -23,6 +23,8 @@ function loadMcpEnv(): Record<string, string> {
 
 function getGitLabToken(): string {
   if (process.env.GITLAB_TOKEN) return process.env.GITLAB_TOKEN;
+  const mcpEnv = loadMcpEnv();
+  if (mcpEnv.GITLAB_TOKEN) return mcpEnv.GITLAB_TOKEN;
   const tokenPath = path.join(process.env.HOME || '/home/caio', '.gitlab-token');
   if (fs.existsSync(tokenPath)) {
     return fs.readFileSync(tokenPath, 'utf-8').trim();

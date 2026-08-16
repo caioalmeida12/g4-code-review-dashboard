@@ -7,6 +7,8 @@ import { http, HttpResponse, delay } from 'msw';
 import { server } from '../../../api/mocks/server';
 import { ApproveAndTagModal } from '../ApproveAndTagModal';
 
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
+
 const createTestWrapper = () => {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -16,7 +18,9 @@ const createTestWrapper = () => {
   });
 
   return ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <NuqsTestingAdapter>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </NuqsTestingAdapter>
   );
 };
 
