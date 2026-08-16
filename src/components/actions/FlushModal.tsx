@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { useTasks } from '../../hooks/entities/useTasks';
-import { useApproveMR, useUpdateTaskStatus, useRetryMRPipeline } from '../../hooks/entities/useCRActions';
+import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
+import {
+  useApproveMR,
+  useUpdateTaskStatus,
+  useRetryMRPipeline,
+  useReturnToCorrectionForConflict,
+  type ConflictingMRInfo,
+} from '../../hooks/entities/useCRActions';
 import { Zap, X, Loader2, CheckCircle2, Play, Layers, Clock, ShieldAlert } from 'lucide-react';
 
 interface FlushModalProps {
@@ -19,9 +26,12 @@ export interface FlushLogEntry {
 }
 
 export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSuccess }) => {
-  const { tasks } = useTasks({ status: 'code-review' });
+  const { showBackend } = useTaskUrlParams();
+  const { tasks } = useTasks({ status: 'code-review', showBackend });
   const [isProcessing, setIsProcessing] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
+  const [runPipelines, setRunPipelines] = useState(true);
+  const [progress, setProgress] = useState({ current: 0, total: 0, currentTaskName: '' });
   const [logFilter, setLogFilter] = useState<'all' | 'advanced' | 'retried' | 'skipped'>('all');
   const [logs, setLogs] = useState<FlushLogEntry[]>([]);
   const [stats, setStats] = useState({
@@ -35,6 +45,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
   const approveMRMutation = useApproveMR();
   const updateStatusMutation = useUpdateTaskStatus();
   const retryPipelineMutation = useRetryMRPipeline();
+  const returnToCorrectionMutation = useReturnToCorrectionForConflict();
 
   if (!isOpen) return null;
 
@@ -54,8 +65,19 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
     let runningCount = 0;
     let skippedCount = 0;
 
+    const totalCount = candidateTasks.length;
+    setProgress({ current: 0, total: totalCount, currentTaskName: '' });
+
+    let currentStep = 0;
     for (const task of candidateTasks) {
+      currentStep++;
       const customId = task.custom_id || task.id;
+      setProgress({
+        current: currentStep,
+        total: totalCount,
+        currentTaskName: `[${customId}] ${task.name}`,
+      });
+
       const hasBackEndOk = Boolean(
         task.has_back_ok ||
           task.tags?.some((t) => {
@@ -69,37 +91,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           task.tags?.some((t) => t.name.toLowerCase().includes('back'))
       );
 
-      // Critério 1: Conflitos de Merge
-      if (task.has_conflicts) {
-        skippedCount++;
-        newLogs.push({
-          taskId: task.id,
-          customId,
-          taskName: task.name,
-          type: 'skipped',
-          message: 'Ignorada: Conflito de Merge detectado nos MRs.',
-          details: 'Favor resolver os conflitos no GitLab antes de avançar esta tarefa.',
-        });
-        setLogs([...newLogs]);
-        continue;
-      }
-
-      // Critério 2: Tarefa Mista aguardando aprovação de Back-end
-      if (isMixed && !hasBackEndOk) {
-        skippedCount++;
-        newLogs.push({
-          taskId: task.id,
-          customId,
-          taskName: task.name,
-          type: 'skipped',
-          message: 'Ignorada: Tarefa Mista aguardando aprovação do Back-end.',
-          details: 'Necessária a tag cr-back-end-ok antes de mover para QA.',
-        });
-        setLogs([...newLogs]);
-        continue;
-      }
-
-      // Busca dados dos MRs para checar pipelines
+      // Busca dados dos MRs para checar pipelines de todos os MRs da tarefa
       try {
         const res = await fetch(`/api/gitlab/tasks/${task.id}/mrs`);
         if (!res.ok) throw new Error('Falha ao obter MRs da tarefa');
@@ -118,29 +110,67 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           continue;
         }
 
+        // Checa se há MRs com conflito de merge
+        const conflictingMRs: ConflictingMRInfo[] = mrs
+          .filter(
+            (mr) =>
+              Boolean(mr.has_conflicts) ||
+              mr.merge_status === 'cannot_be_merged' ||
+              mr.detailed_merge_status === 'conflict'
+          )
+          .map((mr) => ({
+            mrIid: mr.iid ?? mr.id,
+            mrTitle: mr.title,
+            projectName: mr.project_path,
+            targetBranch: mr.target_branch,
+          }));
+
+        if (conflictingMRs.length > 0 || task.has_conflicts) {
+          await returnToCorrectionMutation.mutateAsync({
+            taskId: task.id,
+            conflictingMRs: conflictingMRs.length > 0 ? conflictingMRs : undefined,
+          });
+          skippedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'skipped',
+            message: 'Retornada para Correção (Conflito de Merge)',
+            details: 'Tag cr-front-end-corrigir adicionada, status alterado para "em correção" e comentário publicado no ClickUp.',
+          });
+          setLogs([...newLogs]);
+          continue;
+        }
+
         let taskRetried = false;
         let taskAdvanced = false;
         let taskRunning = false;
+        let retriedMRCount = 0;
 
         for (const mr of mrs) {
           const mrIid = mr.iid;
           const pipelineStatus = mr.pipeline?.status || mr.pipeline_status;
 
           if (pipelineStatus === 'success') {
-            // Pipeline OK -> Aprovar MR e Avançar para QA
-            await approveMRMutation.mutateAsync({ mrIid });
-            await updateStatusMutation.mutateAsync({ taskId: task.id, status: 'qa' });
-            taskAdvanced = true;
+            if (!isMixed || hasBackEndOk) {
+              await approveMRMutation.mutateAsync({ mrIid });
+              taskAdvanced = true;
+            }
           } else if (pipelineStatus === 'running' || pipelineStatus === 'pending') {
             taskRunning = true;
           } else {
-            // Pipeline falhada, cancelada ou não rodou -> Acionar/Reiniciar Pipeline
-            await retryPipelineMutation.mutateAsync({ mrIid, projectPath: mr.project_path });
-            taskRetried = true;
+            // Pipeline falhada, cancelada ou não rodou -> Acionar/Reiniciar Pipeline no GitLab (se ativado)
+            if (runPipelines) {
+              await retryPipelineMutation.mutateAsync({ mrIid, projectPath: mr.project_path });
+              taskRetried = true;
+              retriedMRCount++;
+            }
           }
         }
 
-        if (taskAdvanced) {
+        if (taskAdvanced && (!isMixed || hasBackEndOk)) {
+          await updateStatusMutation.mutateAsync({ taskId: task.id, status: 'qa' });
           advancedCount++;
           newLogs.push({
             taskId: task.id,
@@ -148,7 +178,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             taskName: task.name,
             type: 'advanced',
             message: 'Aprovada e Movida para QA!',
-            details: 'Pipeline passou com sucesso no GitLab. MR aprovado e status alterado para QA.',
+            details: `Pipelines passaram com sucesso no GitLab (${mrs.length} MR(s)). MR(s) aprovado(s) e status alterado para QA.`,
           });
         } else if (taskRetried) {
           retriedCount++;
@@ -157,8 +187,8 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             customId,
             taskName: task.name,
             type: 'retried',
-            message: 'Pipeline acionada/reiniciada no GitLab.',
-            details: 'A pipeline não havia rodado ou falhou. Foi enviada requisição de execução/retry.',
+            message: `Pipeline acionada/reiniciada em ${retriedMRCount} MR(s) no GitLab.`,
+            details: 'A pipeline de um ou mais MRs não havia rodado ou falhou. Requisição de retry/execução enviada.',
           });
         } else if (taskRunning) {
           runningCount++;
@@ -169,6 +199,26 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             type: 'running',
             message: 'Pipeline em andamento.',
             details: 'Aguardando a conclusão da pipeline no GitLab.',
+          });
+        } else if (isMixed && !hasBackEndOk) {
+          skippedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'skipped',
+            message: 'Ignorada: Tarefa Mista aguardando aprovação do Back-end.',
+            details: 'Necessária a tag cr-back-end-ok antes de mover para QA.',
+          });
+        } else if (!runPipelines && !taskAdvanced && !taskRunning) {
+          skippedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'skipped',
+            message: 'Ignorada: Pipeline não executada (disparo de pipelines desativado).',
+            details: 'A opção "Disparar/Reiniciar pipelines no GitLab" estava desativada.',
           });
         }
       } catch (err: any) {
@@ -236,6 +286,32 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
         {/* Modal Body */}
         <div className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
+          {/* Options Section */}
+          {!isProcessing && (
+            <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-lg flex items-center justify-between gap-3">
+              <label
+                htmlFor="run-pipelines-checkbox"
+                className="flex items-center gap-2.5 cursor-pointer text-xs font-medium text-slate-200"
+              >
+                <input
+                  type="checkbox"
+                  id="run-pipelines-checkbox"
+                  data-testid="run-pipelines-checkbox"
+                  checked={runPipelines}
+                  onChange={(e) => setRunPipelines(e.target.checked)}
+                  disabled={isProcessing}
+                  className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Disparar/Reiniciar pipelines no GitLab (quando falhadas ou pendentes)</span>
+              </label>
+              {!runPipelines && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-950 text-amber-300 border border-amber-800 shrink-0">
+                  Sem disparo de pipelines
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Info Banner */}
           {!isProcessing && !isFinished && (
             <div className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-lg space-y-2 text-slate-300">
@@ -251,7 +327,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                   <strong className="text-emerald-400 font-mono">Pipeline OK (success)</strong>: Aprova o MR no GitLab e move a tarefa para QA/Homologação.
                 </li>
                 <li>
-                  <strong className="text-amber-400 font-mono font-normal">Pipeline Não Rodou / Falhou</strong>: Envia sinal para acionar ou reiniciar a pipeline no GitLab.
+                  <strong className="text-amber-400 font-mono font-normal">Pipeline Não Rodou / Falhou</strong>: Envia sinal para acionar ou reiniciar a pipeline no GitLab (se ativado acima).
                 </li>
                 <li>
                   <strong className="text-rose-400 font-mono font-normal">Conflito de Merge ou Falta de Back-end</strong>: Mantida em Code Review com registro da pendência.
@@ -262,12 +338,43 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
           {/* Progress / Processing State */}
           {isProcessing && (
-            <div className="p-4 bg-blue-950/40 border border-blue-800/80 rounded-lg flex items-center gap-3 text-blue-200 animate-pulse">
-              <Loader2 className="w-5 h-5 text-blue-400 animate-spin shrink-0" />
-              <div>
-                <span className="font-semibold block text-blue-100 text-xs">Processando Flush nas tarefas…</span>
-                Analizando status de pipelines, conflitos de merge e aprovações no GitLab e ClickUp.
+            <div className="p-4 bg-blue-950/40 border border-blue-800/80 rounded-lg space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2 text-blue-200 font-semibold">
+                  <Loader2 className="w-4 h-4 text-blue-400 animate-spin shrink-0" />
+                  <span>
+                    Processando Flush ({progress.current} de {progress.total})
+                  </span>
+                </div>
+                <span
+                  className="font-mono text-blue-300 font-bold"
+                  data-testid="flush-progress-percentage"
+                >
+                  {progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0}%
+                </span>
               </div>
+
+              {/* Progress Bar Track */}
+              <div className="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden border border-blue-900/60">
+                <div
+                  className="bg-gradient-to-r from-blue-600 via-cyan-400 to-emerald-500 h-full transition-all duration-300 rounded-full"
+                  style={{
+                    width: `${progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0}%`,
+                  }}
+                  data-testid="flush-progress-bar"
+                />
+              </div>
+
+              {/* Current task being processed */}
+              {progress.currentTaskName && (
+                <p
+                  className="text-[11px] text-slate-400 font-mono truncate"
+                  title={progress.currentTaskName}
+                  data-testid="flush-current-task"
+                >
+                  Analisando: {progress.currentTaskName}
+                </p>
+              )}
             </div>
           )}
 

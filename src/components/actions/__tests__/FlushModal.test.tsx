@@ -28,7 +28,7 @@ describe('FlushModal Component', () => {
     expect(screen.queryByTestId('flush-modal')).not.toBeInTheDocument();
   });
 
-  it('deve renderizar o modal com informações e o botão de Iniciar Flush', () => {
+  it('deve renderizar o modal com informações, checkbox de pipelines e o botão de Iniciar Flush', () => {
     const Wrapper = createTestWrapper();
     render(<FlushModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} />, {
       wrapper: Wrapper,
@@ -36,7 +36,25 @@ describe('FlushModal Component', () => {
 
     expect(screen.getByTestId('flush-modal')).toBeInTheDocument();
     expect(screen.getByText(/Processador de Flush/i)).toBeInTheDocument();
+    expect(screen.getByTestId('run-pipelines-checkbox')).toBeInTheDocument();
+    expect(screen.getByTestId('run-pipelines-checkbox')).toBeChecked();
     expect(screen.getByTestId('start-flush-btn')).toBeInTheDocument();
+  });
+
+  it('deve permitir desmarcar o disparo de pipelines', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createTestWrapper();
+
+    render(<FlushModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} />, {
+      wrapper: Wrapper,
+    });
+
+    const checkbox = screen.getByTestId('run-pipelines-checkbox');
+    expect(checkbox).toBeChecked();
+
+    await user.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText(/Sem disparo de pipelines/i)).toBeInTheDocument();
   });
 
   it('deve executar o processo de Flush e exibir o relatório de execuções', async () => {
