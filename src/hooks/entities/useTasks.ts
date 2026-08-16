@@ -11,6 +11,7 @@ async function fetchClickUpTasks(filters: TaskFilterParams): Promise<ClickUpTask
   const queryParams = new URLSearchParams();
   if (filters.status) queryParams.set('status', filters.status);
   if (filters.search) queryParams.set('search', filters.search);
+  if (filters.showBackend) queryParams.set('includeBackend', 'true');
 
   const baseUrl =
     typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'

@@ -44,6 +44,7 @@ export interface ClickUpTask {
 export interface TaskFilterParams {
   status?: TaskStatus;
   search?: string;
+  showBackend?: boolean;
   page?: number;
   limit?: number;
 }

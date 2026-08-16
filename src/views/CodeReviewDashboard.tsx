@@ -10,10 +10,11 @@ import { FlushModal } from '../components/actions/FlushModal';
 import { useQueryClient } from '@tanstack/react-query';
 
 export const CodeReviewDashboard: React.FC = () => {
-  const { status, search, taskId, mrId } = useTaskUrlParams();
+  const { status, search, taskId, mrId, showBackend } = useTaskUrlParams();
   const { tasks, isFetching, refetch } = useTasks({
     status,
     search,
+    showBackend,
   });
   const queryClient = useQueryClient();
 
@@ -28,7 +29,7 @@ export const CodeReviewDashboard: React.FC = () => {
     withoutAdvancing?: boolean;
   } | null>(null);
 
-  const selectedTask = tasks.find((t) => t.id === taskId) || null;
+  const selectedTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId) || null;
 
   const handleRefresh = () => {
     refetch();

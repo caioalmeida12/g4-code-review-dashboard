@@ -9,7 +9,7 @@ import type { ClickUpTask, TaskStatus } from '../../types/task';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getTaskCategory, TASK_CATEGORIES } from '../../utils/taskCategories';
-import { Search, AlertCircle, Loader2, Layers, GitMerge, XCircle } from 'lucide-react';
+import { Search, AlertCircle, Loader2, Layers, GitMerge, XCircle, Database } from 'lucide-react';
 
 const columnHelper = createColumnHelper<ClickUpTask>();
 
@@ -18,9 +18,9 @@ interface TaskTableProps {
 }
 
 export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
-  const { status, setStatus, search, setSearch, taskId, setTaskId, setMrId, groupBy, setGroupBy } =
+  const { status, setStatus, search, setSearch, taskId, setTaskId, setMrId, groupBy, setGroupBy, showBackend, setShowBackend } =
     useTaskUrlParams();
-  const { tasks, isLoading, isFetching, isError } = useTasks({ status, search });
+  const { tasks, isLoading, isFetching, isError } = useTasks({ status, search, showBackend });
 
   // Keybinding [G] para alternar agrupamento por tipo/categoria (mesmo atalho da TUI)
   useEffect(() => {
@@ -290,6 +290,22 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Agrupar {groupBy ? '(Ativo)' : '[G]'}</span>
+          </button>
+
+          {/* Toggle Backend Button */}
+          <button
+            type="button"
+            onClick={() => setShowBackend(!showBackend)}
+            data-testid="toggle-backend-btn"
+            className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all border ${
+              showBackend
+                ? 'bg-purple-600 text-white border-purple-500 shadow-md shadow-purple-500/25'
+                : 'bg-slate-800/60 text-slate-400 border-slate-700/50 hover:text-slate-200 hover:bg-slate-800'
+            }`}
+            title="Alternar exibição de tarefas de Backend"
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span>Backend {showBackend ? '(On)' : '(Off)'}</span>
           </button>
 
           {/* Quick Filter: Conflitos */}
