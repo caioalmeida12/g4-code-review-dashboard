@@ -393,11 +393,12 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
   const addCommentMutation = useAddMRComment();
   const returnToCorrectionMutation = useReturnToCorrectionForConflict();
 
+  const gitlabBaseUrl = (import.meta.env.VITE_GITLAB_BASE_URL || 'https://gitlab.com').replace(/\/$/, '');
   const targetMrUrl =
     webUrl ||
     (projectPath
-      ? `https://git.g4flex.com.br:8081/${projectPath}/-/merge_requests/${mrIid}`
-      : `https://git.g4flex.com.br:8081/desenvolvimento/flex-case-front-end/-/merge_requests/${mrIid}`);
+      ? `${gitlabBaseUrl}/${projectPath}/-/merge_requests/${mrIid}`
+      : `${gitlabBaseUrl}/-/merge_requests/${mrIid}`);
 
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [filterQuery, setFilterQuery] = useState('');

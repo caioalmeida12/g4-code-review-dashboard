@@ -18,8 +18,8 @@ describe('mrUtils', () => {
       ).toBe('crm-service');
     });
 
-    it('deve retornar fallback "Projeto G4" se nenhuma informação estiver presente', () => {
-      expect(getMRProjectName({})).toBe('Projeto G4');
+    it('deve retornar fallback "Projeto" se nenhuma informação estiver presente', () => {
+      expect(getMRProjectName({})).toBe('Projeto');
     });
   });
 

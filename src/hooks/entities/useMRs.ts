@@ -23,13 +23,20 @@ export const mrQueryKeys = {
   pipeline: (mrIid: number, projectPath?: string) => [...mrQueryKeys.all, 'pipeline', mrIid, projectPath] as const,
 };
 
+function getApiBaseUrl(): string {
+  if (import.meta.env.VITE_API_BASE_URL) {
+    return import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null') {
+    return window.location.origin;
+  }
+  return '';
+}
+
 async function fetchTaskMRs(taskId: string): Promise<GitLabMR[]> {
   if (!taskId) return [];
 
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   const response = await fetch(`${baseUrl}/api/gitlab/tasks/${taskId}/mrs`);
   if (!response.ok) {
@@ -41,10 +48,7 @@ async function fetchTaskMRs(taskId: string): Promise<GitLabMR[]> {
 async function fetchMRDiffs(mrIid: number, projectPath?: string): Promise<MRFileDiff[]> {
   if (!mrIid) return [];
 
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   let url = `${baseUrl}/api/gitlab/mrs/${mrIid}/diffs`;
   if (projectPath) {
@@ -61,10 +65,7 @@ async function fetchMRDiffs(mrIid: number, projectPath?: string): Promise<MRFile
 async function fetchMRComments(mrIid: number, projectPath?: string): Promise<MRComment[]> {
   if (!mrIid) return [];
 
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   let url = `${baseUrl}/api/gitlab/mrs/${mrIid}/comments`;
   if (projectPath) {
@@ -87,10 +88,7 @@ async function postMRComment(params: {
   note: string;
   projectPath?: string;
 }) {
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   const response = await fetch(`${baseUrl}/api/gitlab/mrs/${params.mrIid}/comments`, {
     method: 'POST',
@@ -175,10 +173,7 @@ export const useAddMRComment = () => {
 
 async function fetchMRViewedFiles(mrIid: number, projectPath?: string): Promise<string[]> {
   if (!mrIid) return [];
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   let url = `${baseUrl}/api/gitlab/mrs/${mrIid}/viewed-files`;
   if (projectPath) {
@@ -199,10 +194,7 @@ async function postMRToggleFileViewed(params: {
   viewed: boolean;
   projectPath?: string;
 }) {
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   const response = await fetch(`${baseUrl}/api/gitlab/mrs/${params.mrIid}/viewed-files`, {
     method: 'POST',
@@ -271,10 +263,7 @@ export const useToggleMRFileViewed = () => {
 
 async function fetchMRPipeline(mrIid: number, projectPath?: string): Promise<PipelineDetail | null> {
   if (!mrIid) return null;
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   let url = `${baseUrl}/api/gitlab/mrs/${mrIid}/pipeline`;
   if (projectPath) {

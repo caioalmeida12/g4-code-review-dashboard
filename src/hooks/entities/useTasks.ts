@@ -7,16 +7,23 @@ export const taskQueryKeys = {
   detail: (id: string) => [...taskQueryKeys.all, 'detail', id] as const,
 };
 
+function getApiBaseUrl(): string {
+  if (import.meta.env.VITE_API_BASE_URL) {
+    return import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null') {
+    return window.location.origin;
+  }
+  return '';
+}
+
 async function fetchClickUpTasks(filters: TaskFilterParams): Promise<ClickUpTask[]> {
   const queryParams = new URLSearchParams();
   if (filters.status) queryParams.set('status', filters.status);
   if (filters.search) queryParams.set('search', filters.search);
   if (filters.showBackend) queryParams.set('includeBackend', 'true');
 
-  const baseUrl =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'http://localhost';
+  const baseUrl = getApiBaseUrl();
 
   const response = await fetch(`${baseUrl}/api/clickup/tasks?${queryParams.toString()}`);
   if (!response.ok) {

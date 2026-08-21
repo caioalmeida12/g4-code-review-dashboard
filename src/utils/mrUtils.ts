@@ -24,7 +24,7 @@ export function getMRProjectName(mr: Partial<GitLabMR>): string {
     }
   }
 
-  return 'Projeto G4';
+  return 'Projeto';
 }
 
 /**
@@ -33,7 +33,7 @@ export function getMRProjectName(mr: Partial<GitLabMR>): string {
 export function isFrontendMR(mr: Partial<GitLabMR>): boolean {
   const projectName = getMRProjectName(mr);
 
-  if (projectName && projectName !== 'Projeto G4') {
+  if (projectName && projectName !== 'Projeto') {
     const lower = projectName.toLowerCase();
     if (
       lower.endsWith('-front-end') ||

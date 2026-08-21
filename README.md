@@ -1,32 +1,91 @@
-# React + TypeScript + Vite
+# CR Web — Code Review & Task Dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Uma aplicação moderna e de alta performance construída com **React 19**, **TypeScript**, **Vite** e **TanStack Query** para automação de revisões de código (Code Review), integração entre Merge Requests do GitLab e tarefas do ClickUp.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 🚀 Funcionalidades
 
-## React Compiler
+- **Dashboard Unificado de Code Review**: Visualização centralizada de tarefas pendentes e seus respetivos Merge Requests.
+- **Visualizador de Diffs Avançado**: Inspeção de alterações em tempo real com comentários em linha, status de arquivos vistos e atalhos rápidos.
+- **Automação de Flush & Status**: Aprovação de MRs e atualização síncrona de status no ClickUp.
+- **Filtros e Persistência**: Suporte a filtragem por tarefas front-end/back-end, busca textual e sincronização por URL.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the Oxlint configuration
+## 🛠️ Tecnologias Utilizadas
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+- **Core**: React 19, TypeScript, Vite
+- **Estilização**: Tailwind CSS v4, Lucide React
+- **Gerenciamento de Estado**: TanStack React Query v5
+- **Linting & Testes**: Oxlint, Vitest, React Testing Library, MSW
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+---
+
+## 📦 Instalação e Configuração
+
+### 1. Clonar o repositório
+
+```bash
+git clone https://github.com/seu-usuario/cr-web.git
+cd cr-web
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+### 2. Instalar dependências
+
+```bash
+npm install
+```
+
+### 3. Configurar variáveis de ambiente
+
+Copie o arquivo `.env.example` para `.env` e preencha suas credenciais:
+
+```bash
+cp .env.example .env
+```
+
+Campos configuráveis no `.env`:
+
+| Variável | Descrição |
+| --- | --- |
+| `GITLAB_TOKEN` | Token de Acesso Pessoal (PAT) do GitLab |
+| `GITLAB_BASE_URL` | URL base do servidor GitLab (ex: `https://gitlab.com`) |
+| `CLICKUP_API_TOKEN` | Token da API do ClickUp |
+| `CLICKUP_LIST_ID` | ID da lista padrão de tarefas no ClickUp |
+| `VITE_GITLAB_BASE_URL` | URL pública do GitLab para links da interface |
+| `VITE_API_BASE_URL` | (Opcional) URL base da API se hospedada externamente |
+
+---
+
+## 🧪 Executando o Projeto
+
+### Servidor de Desenvolvimento
+
+```bash
+npm run dev
+```
+
+### Executar Testes Unitários
+
+```bash
+npx vitest run
+```
+
+### Validar Linting
+
+```bash
+npm run lint
+```
+
+### Build de Produção
+
+```bash
+npm run build
+```
+
+---
+
+## 📄 Licença
+
+Este projeto é disponibilizado sob a licença MIT.

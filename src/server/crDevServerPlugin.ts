@@ -4,27 +4,39 @@ import path from 'path';
 import https from 'https';
 
 function loadMcpEnv(): Record<string, string> {
-  const envPath = '/opt/g4/mcp/.env';
-  if (!fs.existsSync(envPath)) return {};
-  const content = fs.readFileSync(envPath, 'utf-8');
+  const possiblePaths = [
+    path.resolve(process.cwd(), '.env'),
+    path.resolve(process.cwd(), '.env.local'),
+    process.env.ENV_FILE_PATH,
+    '/opt/g4/mcp/.env',
+  ].filter(Boolean) as string[];
+
   const env: Record<string, string> = {};
-  content.split(/\r?\n/).forEach((line) => {
-    if (line.trim().startsWith('#') || !line.includes('=')) return;
-    const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)$/);
-    if (match) {
-      let value = match[2].trim();
-      if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
-      else if (value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
-      env[match[1]] = value;
+  for (const envPath of possiblePaths) {
+    if (envPath && fs.existsSync(envPath)) {
+      const content = fs.readFileSync(envPath, 'utf-8');
+      content.split(/\r?\n/).forEach((line) => {
+        if (line.trim().startsWith('#') || !line.includes('=')) return;
+        const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)$/);
+        if (match) {
+          let value = match[2].trim();
+          if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+          else if (value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
+          if (!env[match[1]]) {
+            env[match[1]] = value;
+          }
+        }
+      });
     }
-  });
+  }
   return env;
 }
 
+const env = loadMcpEnv();
+
 function getGitLabToken(): string {
   if (process.env.GITLAB_TOKEN) return process.env.GITLAB_TOKEN;
-  const mcpEnv = loadMcpEnv();
-  if (mcpEnv.GITLAB_TOKEN) return mcpEnv.GITLAB_TOKEN;
+  if (env.GITLAB_TOKEN) return env.GITLAB_TOKEN;
   const tokenPath = path.join(process.env.HOME || '/home/caio', '.gitlab-token');
   if (fs.existsSync(tokenPath)) {
     return fs.readFileSync(tokenPath, 'utf-8').trim();
@@ -32,18 +44,17 @@ function getGitLabToken(): string {
   return '';
 }
 
-const env = loadMcpEnv();
-
 function getClickUpListId(): string {
-  const currentEnv = loadMcpEnv();
-  return currentEnv.CLICKUP_LIST_ID || process.env.CLICKUP_LIST_ID || '900300624021';
+  return process.env.CLICKUP_LIST_ID || env.CLICKUP_LIST_ID || '';
 }
-const CLICKUP_API_TOKEN = env.CLICKUP_API_TOKEN || '';
+
+const CLICKUP_API_TOKEN = process.env.CLICKUP_API_TOKEN || env.CLICKUP_API_TOKEN || '';
 const GITLAB_TOKEN = getGitLabToken();
-const GITLAB_BASE_URL = 'https://git.g4flex.com.br:8081';
+const GITLAB_BASE_URL = process.env.GITLAB_BASE_URL || env.GITLAB_BASE_URL || process.env.VITE_GITLAB_BASE_URL || 'https://gitlab.com';
+const DEFAULT_PROJECT_PATH = process.env.DEFAULT_PROJECT_PATH || env.DEFAULT_PROJECT_PATH || '';
 
 export const FRONTEND_REPO_PATTERN = /[a-zA-Z0-9_-]+-front-end/i;
-export const FRONTEND_MR_PATTERN = /(?:https?:\/\/)?(?:git\.g4flex\.com\.br|gitlab\.g4flex\.com\.br|git)(?::\d+)?\/(?:.+?\/)?([a-zA-Z0-9_-]+)\/(?:-\/)?merge_requests\/(\d+)/gi;
+export const FRONTEND_MR_PATTERN = /(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+|gitlab|git)(?::\d+)?\/(?:.+?\/)?([a-zA-Z0-9_-]+)\/(?:-\/)?merge_requests\/(\d+)/gi;
 
 export function isFrontendRepo(repoName: string): boolean {
   if (!repoName) return false;
@@ -54,14 +65,17 @@ export function isFrontendRepo(repoName: string): boolean {
 export function parseProjectAndIid(url: string | any): { projectPath: string; repo: string; mrIid: string } | null {
   if (!url) return null;
 
+  const defaultGroup = process.env.GITLAB_DEFAULT_GROUP || env.GITLAB_DEFAULT_GROUP || 'desenvolvimento';
+  const groupPrefix = defaultGroup ? `${defaultGroup}/` : '';
+
   if (typeof url === 'object' && url.id && (url.repo || url.projectPath)) {
-    const projectPath = url.projectPath || (url.repo?.includes('/') ? url.repo : `desenvolvimento/${url.repo}`);
+    const projectPath = url.projectPath || (url.repo?.includes('/') ? url.repo : `${groupPrefix}${url.repo}`);
     const repo = url.repo || projectPath.split('/').pop() || '';
     return { projectPath, repo, mrIid: String(url.id) };
   }
 
   const str = String(url);
-  const match = str.match(/(?:git\.g4flex\.com\.br|gitlab|git)(?::\d+)?\/(.+?\/([^\/]+))\/(?:-\/)?merge_requests\/(\d+)/i);
+  const match = str.match(/(?:[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+|gitlab|git)(?::\d+)?\/(.+?\/([^\/]+))\/(?:-\/)?merge_requests\/(\d+)/i);
   if (match) {
     return {
       projectPath: match[1],
@@ -73,7 +87,7 @@ export function parseProjectAndIid(url: string | any): { projectPath: string; re
   const fallback = str.match(/([a-zA-Z0-9_-]+)[^\d]*(\d+)/i);
   if (fallback) {
     const repo = fallback[1];
-    const projectPath = repo.includes('/') ? repo : `desenvolvimento/${repo}`;
+    const projectPath = repo.includes('/') ? repo : `${groupPrefix}${repo}`;
     return {
       projectPath,
       repo: repo.split('/').pop() || repo,
@@ -749,7 +763,7 @@ export function crDevServerPlugin(): PluginOption {
             const mrIid = pathname.split('/')[4];
             let projectPathParam = reqUrl.searchParams.get('projectPath');
             if (!projectPathParam) {
-              projectPathParam = findProjectPathByMrIid(mrIid) || 'desenvolvimento/flex-case-front-end';
+              projectPathParam = findProjectPathByMrIid(mrIid) || DEFAULT_PROJECT_PATH;
             }
             const defaultProjectPath = encodeURIComponent(projectPathParam);
             let changesData: any = null;
@@ -780,7 +794,7 @@ export function crDevServerPlugin(): PluginOption {
             const mrIid = pathname.split('/')[4];
             let projectPathParam = reqUrl.searchParams.get('projectPath');
             if (!projectPathParam) {
-              projectPathParam = findProjectPathByMrIid(mrIid) || 'desenvolvimento/flex-case-front-end';
+              projectPathParam = findProjectPathByMrIid(mrIid) || DEFAULT_PROJECT_PATH;
             }
             const projectPath = encodeURIComponent(projectPathParam);
 
@@ -846,7 +860,7 @@ export function crDevServerPlugin(): PluginOption {
           // 3.4. GitLab MR Viewed Files Endpoints
           if (req.method === 'GET' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/viewed-files$/)) {
             const mrIid = pathname.split('/')[4];
-            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || DEFAULT_PROJECT_PATH;
             const key = `${projectPathParam}:${mrIid}`;
 
             const localSet = mrViewedFilesStore.get(key) || new Set<string>();
@@ -865,7 +879,7 @@ export function crDevServerPlugin(): PluginOption {
 
             const filePath = bodyData.filePath;
             const viewed = bodyData.viewed !== false;
-            const projectPathParam = bodyData.projectPath || reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPathParam = bodyData.projectPath || reqUrl.searchParams.get('projectPath') || DEFAULT_PROJECT_PATH;
             const projectPath = encodeURIComponent(projectPathParam);
             const key = `${projectPathParam}:${mrIid}`;
 
@@ -906,7 +920,7 @@ export function crDevServerPlugin(): PluginOption {
           // 3.5. GitLab MR Comments & Discussions Endpoints
           if (req.method === 'GET' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/comments$/)) {
             const mrIid = pathname.split('/')[4];
-            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || DEFAULT_PROJECT_PATH;
             const projectPath = encodeURIComponent(projectPathParam);
 
             let discussions: any[] = [];
@@ -952,7 +966,7 @@ export function crDevServerPlugin(): PluginOption {
               bodyData = rawBody ? JSON.parse(rawBody) : {};
             } catch (_) {}
 
-            const projectPathParam = bodyData.projectPath || reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPathParam = bodyData.projectPath || reqUrl.searchParams.get('projectPath') || DEFAULT_PROJECT_PATH;
             const projectPath = encodeURIComponent(projectPathParam);
             const filePath = bodyData.filePath || bodyData.file_path;
             const oldPath = bodyData.oldPath || bodyData.old_path || filePath;
@@ -1025,7 +1039,7 @@ export function crDevServerPlugin(): PluginOption {
             invalidateGitLabMrCache(mrIid);
             let projectPathParam = reqUrl.searchParams.get('projectPath');
             if (!projectPathParam) {
-              projectPathParam = findProjectPathByMrIid(mrIid) || 'desenvolvimento/flex-case-front-end';
+              projectPathParam = findProjectPathByMrIid(mrIid) || DEFAULT_PROJECT_PATH;
             }
             const projectPath = encodeURIComponent(projectPathParam);
             try {
@@ -1042,7 +1056,7 @@ export function crDevServerPlugin(): PluginOption {
           if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/pipeline\/retry$/)) {
             const mrIid = pathname.split('/')[4];
             invalidateGitLabMrCache(mrIid);
-            const projectPathParam = reqUrl.searchParams.get('projectPath') || 'desenvolvimento/flex-case-front-end';
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || DEFAULT_PROJECT_PATH;
             const projectPath = encodeURIComponent(projectPathParam);
             try {
               let mrDetails: any = null;
