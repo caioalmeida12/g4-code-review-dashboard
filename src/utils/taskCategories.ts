@@ -5,7 +5,8 @@ export type TaskCategory =
   | 'PENDENTE'
   | 'PARCIAL'
   | 'OK_FRONT'
-  | 'OK_MIXED';
+  | 'OK_MIXED'
+  | 'OK';
 
 export interface TaskCategoryInfo {
   id: TaskCategory;
@@ -63,6 +64,15 @@ export const TASK_CATEGORIES: Record<TaskCategory, TaskCategoryInfo> = {
     borderClass: 'border-teal-800/80',
     textClass: 'text-teal-400',
   },
+  OK: {
+    id: 'OK',
+    label: '✅ CR OK',
+    badge: '✅ CR OK',
+    order: 6,
+    bgClass: 'bg-emerald-950/60',
+    borderClass: 'border-emerald-800/80',
+    textClass: 'text-emerald-400',
+  },
 };
 
 export function getTaskCategory(task: ClickUpTask): TaskCategory {
@@ -90,12 +100,17 @@ export function getTaskCategory(task: ClickUpTask): TaskCategory {
         t === 'back-end-ok'
     );
 
-  const hasCorrigir = tags.some(
-    (tag) =>
-      tag.includes('corrigir') ||
-      tag.includes('pendencia') ||
-      tag.includes('pendência')
-  );
+  const hasCrOk = tags.some((t) => t === 'cr-ok');
+  const hasCrCorrigir = tags.some((t) => t === 'cr-corrigir');
+
+  const hasCorrigir =
+    hasCrCorrigir ||
+    tags.some(
+      (tag) =>
+        tag.includes('corrigir') ||
+        tag.includes('pendencia') ||
+        tag.includes('pendência')
+    );
 
   const isMixed =
     Boolean(task.is_mixed || task.touches_backend) ||
@@ -116,6 +131,11 @@ export function getTaskCategory(task: ClickUpTask): TaskCategory {
       return 'PARCIAL';
     }
     return 'OK_FRONT';
+  }
+
+  // Modelo novo: cr-ok sobrescreve cr-corrigir
+  if (hasCrOk) {
+    return 'OK';
   }
 
   if (hasCorrigir) {

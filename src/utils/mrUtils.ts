@@ -1,5 +1,44 @@
 import type { GitLabMR } from '../types/mr';
 
+export interface MrSyncInput {
+  detailed_merge_status?: string | null;
+  merge_status?: string | null;
+  has_conflicts?: boolean | null;
+  diverged_commits_count?: number | null;
+}
+
+export interface DiscussionNoteLike {
+  resolvable?: boolean;
+  resolved?: boolean;
+  body?: string;
+}
+
+export interface DiscussionLike {
+  notes?: DiscussionNoteLike[];
+}
+
+/**
+ * MR sincronizada à base: sem conflito, sem need_rebase e sem commits divergidos.
+ */
+export function isMrSyncedToTarget(mr: MrSyncInput): boolean {
+  if (mr.has_conflicts) return false;
+  const status = (mr.detailed_merge_status || mr.merge_status || '').toLowerCase();
+  if (status === 'need_rebase' || status === 'conflict' || status === 'cannot_be_merged') {
+    return false;
+  }
+  if (typeof mr.diverged_commits_count === 'number' && mr.diverged_commits_count > 0) {
+    return false;
+  }
+  return true;
+}
+
+export function hasUnresolvedDiscussions(discussions: DiscussionLike[] | null | undefined): boolean {
+  if (!discussions || discussions.length === 0) return false;
+  return discussions.some((disc) =>
+    (disc.notes || []).some((note) => note.resolvable === true && note.resolved !== true),
+  );
+}
+
 /**
  * Retorna o nome do repositório/projeto ao qual o MR pertence.
  */

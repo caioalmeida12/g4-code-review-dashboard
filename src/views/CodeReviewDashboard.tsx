@@ -5,9 +5,11 @@ import { Header } from '../components/layout/Header';
 import { TaskTable } from '../components/tasks/TaskTable';
 import { TaskDetailPanel } from '../components/tasks/TaskDetailPanel';
 import { ApproveAndTagModal } from '../components/actions/ApproveAndTagModal';
+import { DevolverModal } from '../components/actions/DevolverModal';
 import { BatchActionsBar } from '../components/actions/BatchActionsBar';
 import { FlushModal } from '../components/actions/FlushModal';
 import { useQueryClient } from '@tanstack/react-query';
+import type { ReturnReasonId } from '../utils/mergePolicy';
 
 export const CodeReviewDashboard: React.FC = () => {
   const { status, search, taskId, mrId, showBackend } = useTaskUrlParams();
@@ -28,6 +30,11 @@ export const CodeReviewDashboard: React.FC = () => {
     mrIid?: number;
     withoutAdvancing?: boolean;
   } | null>(null);
+  const [devolverModal, setDevolverModal] = useState<{
+    taskId: string;
+    taskCustomId?: string;
+    reasonId?: ReturnReasonId;
+  } | null>(null);
 
   const selectedTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId) || null;
 
@@ -47,6 +54,14 @@ export const CodeReviewDashboard: React.FC = () => {
 
   const handleOpenCorrectionModal = (taskId: string, customId?: string, mrIid?: number) => {
     setModalTask({ mode: 'reject', taskId, taskCustomId: customId, mrIid });
+  };
+
+  const handleOpenDevolverModal = (
+    taskId: string,
+    customId?: string,
+    reasonId?: ReturnReasonId,
+  ) => {
+    setDevolverModal({ taskId, taskCustomId: customId, reasonId });
   };
 
   const isViewingDiff = Boolean(mrId);
@@ -82,6 +97,7 @@ export const CodeReviewDashboard: React.FC = () => {
             <TaskDetailPanel
               onOpenApproveModal={handleOpenApproveModal}
               onOpenCorrectionModal={handleOpenCorrectionModal}
+              onOpenDevolverModal={handleOpenDevolverModal}
               isExpanded={isExpanded}
               onToggleExpand={() => setIsExpanded(!isExpanded)}
             />
@@ -108,6 +124,17 @@ export const CodeReviewDashboard: React.FC = () => {
           mrIid={modalTask.mrIid}
           initialWithoutAdvancing={modalTask.withoutAdvancing}
           onClose={() => setModalTask(null)}
+          onSuccess={() => handleRefresh()}
+        />
+      )}
+
+      {devolverModal && (
+        <DevolverModal
+          isOpen={!!devolverModal}
+          taskId={devolverModal.taskId}
+          taskCustomId={devolverModal.taskCustomId}
+          initialReasonId={devolverModal.reasonId}
+          onClose={() => setDevolverModal(null)}
           onSuccess={() => handleRefresh()}
         />
       )}

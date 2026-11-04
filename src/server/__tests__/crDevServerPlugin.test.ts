@@ -6,6 +6,9 @@ import {
   CLICKUP_STATUS_MAP,
   resolveClickUpStatus,
   TASK_SCAN_CACHE_TTL,
+  buildMrEnrichmentFields,
+  countUnresolvedDiscussions,
+  validateNewModelMergeGates,
 } from '../crDevServerPlugin';
 
 describe('crDevServerPlugin - MR and Comment Detection', () => {
@@ -247,6 +250,70 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
   describe('Task Scan Cache Management', () => {
     it('uses a 30-minute cache TTL and allows selective invalidation by taskId', () => {
       expect(TASK_SCAN_CACHE_TTL).toBe(30 * 60 * 1000);
+    });
+  });
+
+  describe('merge enrichment / gates (modelo novo)', () => {
+    it('conta discussions não resolvidas', () => {
+      expect(countUnresolvedDiscussions([])).toBe(0);
+      expect(
+        countUnresolvedDiscussions([
+          { notes: [{ resolvable: true, resolved: false }] },
+          { notes: [{ resolvable: true, resolved: true }] },
+        ]),
+      ).toBe(1);
+    });
+
+    it('enriquece MR com synced e discussions_resolved', () => {
+      const fields = buildMrEnrichmentFields(
+        { detailed_merge_status: 'mergeable', has_conflicts: false, diverged_commits_count: 0 },
+        [],
+      );
+      expect(fields.synced).toBe(true);
+      expect(fields.discussions_resolved).toBe(true);
+
+      const behind = buildMrEnrichmentFields(
+        { detailed_merge_status: 'need_rebase', diverged_commits_count: 2 },
+        [{ notes: [{ resolvable: true, resolved: false }] }],
+      );
+      expect(behind.synced).toBe(false);
+      expect(behind.discussions_resolved).toBe(false);
+    });
+
+    it('valida gates do merge no modelo novo', () => {
+      const ok = validateNewModelMergeGates({
+        taskTags: ['cr-ok'],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x-pre-release',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+      });
+      expect(ok.ok).toBe(true);
+      expect(ok.squash).toBe(true);
+
+      const blocked = validateNewModelMergeGates({
+        taskTags: ['cr-front-end-ok'],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+      });
+      expect(blocked.ok).toBe(false);
+
+      const wrongBase = validateNewModelMergeGates({
+        taskTags: [],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'develop',
+        sourceBranch: 'fix/x',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+      });
+      expect(wrongBase.ok).toBe(false);
     });
   });
 });

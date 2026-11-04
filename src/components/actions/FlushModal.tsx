@@ -3,11 +3,16 @@ import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import {
   useApproveMR,
+  useMergeMR,
   useUpdateTaskStatus,
   useRetryMRPipeline,
   useReturnToCorrectionForConflict,
+  useReturnWithReason,
   type ConflictingMRInfo,
 } from '../../hooks/entities/useCRActions';
+import { detectCrModel } from '../../utils/crModel';
+import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
+import { mismatchToReturnReason } from '../../utils/mergePolicy';
 import { Zap, X, Loader2, CheckCircle2, Play, Layers, Clock, ShieldAlert } from 'lucide-react';
 
 interface FlushModalProps {
@@ -43,9 +48,11 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
   });
 
   const approveMRMutation = useApproveMR();
+  const mergeMRMutation = useMergeMR();
   const updateStatusMutation = useUpdateTaskStatus();
   const retryPipelineMutation = useRetryMRPipeline();
   const returnToCorrectionMutation = useReturnToCorrectionForConflict();
+  const returnWithReasonMutation = useReturnWithReason();
 
   if (!isOpen) return null;
 
@@ -106,6 +113,73 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             type: 'skipped',
             message: 'Ignorada: Nenhum Merge Request encontrado.',
           });
+          setLogs([...newLogs]);
+          continue;
+        }
+
+        const crModel = detectCrModel(task.tags);
+        if (crModel === 'new') {
+          try {
+            const readiness = evaluateTaskMergeReadiness(task, mrs);
+            if (!readiness.baseOk || !readiness.synced) {
+              const reasonId =
+                mismatchToReturnReason(readiness.baseMismatch) ||
+                (!readiness.synced ? 'mr_not_synced' : 'other');
+              await returnWithReasonMutation.mutateAsync({
+                taskId: task.id,
+                reasonId,
+              });
+              skippedCount++;
+              newLogs.push({
+                taskId: task.id,
+                customId,
+                taskName: task.name,
+                type: 'skipped',
+                message: `Modelo novo: devolvida (${reasonId})`,
+                details: readiness.gate.reason || 'Base/sync inválidos — lote continua',
+              });
+              setLogs([...newLogs]);
+              continue;
+            }
+
+            if (readiness.gate.allowed && readiness.primaryMr) {
+              await mergeMRMutation.mutateAsync({
+                mrIid: readiness.primaryMr.iid,
+                projectPath: readiness.primaryMr.project_path,
+                squash: readiness.squash,
+                taskTitle: task.name,
+                taskTags: task.tags,
+                taskId: task.id,
+              });
+              advancedCount++;
+              newLogs.push({
+                taskId: task.id,
+                customId,
+                taskName: task.name,
+                type: 'advanced',
+                message: 'Modelo novo: MR mergeada (cr-ok)',
+                details: `Squash=${readiness.squash}. Sem mover para QA.`,
+              });
+            } else {
+              skippedCount++;
+              newLogs.push({
+                taskId: task.id,
+                customId,
+                taskName: task.name,
+                type: 'skipped',
+                message: `Modelo novo: merge bloqueado — ${readiness.gate.reason}`,
+              });
+            }
+          } catch (err: any) {
+            skippedCount++;
+            newLogs.push({
+              taskId: task.id,
+              customId,
+              taskName: task.name,
+              type: 'skipped',
+              message: `Modelo novo: erro isolado — ${err?.message || 'falha'}`,
+            });
+          }
           setLogs([...newLogs]);
           continue;
         }

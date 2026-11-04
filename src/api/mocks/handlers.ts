@@ -64,6 +64,20 @@ export const handlers = [
     return HttpResponse.json({ approved: true, mrIid });
   }),
 
+  http.post('*/api/gitlab/mrs/:mrIid/merge', async ({ params, request }) => {
+    const mrIid = Number(params.mrIid);
+    const body = (await request.json().catch(() => ({}))) as {
+      squash?: boolean;
+      taskTags?: unknown[];
+    };
+    return HttpResponse.json({
+      success: true,
+      merged: true,
+      mrIid,
+      squash: body.squash !== false,
+    });
+  }),
+
   http.post('*/api/clickup/tasks/:taskId/tags/:tag', ({ params }) => {
     const taskId = String(params.taskId);
     const tag = String(params.tag);

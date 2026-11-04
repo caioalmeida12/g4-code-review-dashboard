@@ -70,12 +70,34 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     expect(screen.getByText('src/services/socket.js')).toBeInTheDocument();
   });
 
-  it('deve exibir os botões de ação Aprovar, Enviar para Correção e Expandir no cabeçalho', async () => {
+  it('modelo novo: exibe Merge e Devolver (sem merge unificado legado)', async () => {
+    const onDevolver = vi.fn();
+    const onToggle = vi.fn();
+
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    render(
+      <TaskDetailPanel
+        onOpenDevolverModal={onDevolver}
+        isExpanded={false}
+        onToggleExpand={onToggle}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('merge-mr-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('devolver-btn')).toBeInTheDocument();
+      expect(screen.queryByTestId('approve-and-move-btn')).not.toBeInTheDocument();
+      expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
+    });
+  });
+
+  it('modelo antigo: exibe Aprovar e Enviar para Correção sem Merge unificado', async () => {
     const onApprove = vi.fn();
     const onCorrection = vi.fn();
     const onToggle = vi.fn();
 
-    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-legacy-fe&mrId=101');
     render(
       <TaskDetailPanel
         onOpenApproveModal={onApprove}
@@ -90,12 +112,12 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
       expect(screen.getByTestId('approve-and-move-btn')).toBeInTheDocument();
       expect(screen.getByTestId('approve-without-advancing-btn')).toBeInTheDocument();
       expect(screen.getByTestId('send-to-correction-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
+      expect(screen.queryByTestId('merge-mr-btn')).not.toBeInTheDocument();
     });
 
     const { fireEvent } = await import('@testing-library/react');
     fireEvent.click(screen.getByTestId('approve-without-advancing-btn'));
-    expect(onApprove).toHaveBeenCalledWith('task-1', 'JUL001', 101, true);
+    expect(onApprove).toHaveBeenCalledWith('task-legacy-fe', 'LEG001', 101, true);
   });
 
   it('deve alternar para a aba da Pipeline e renderizar o PipelineViewer ao clicar em tab-pipeline', async () => {

@@ -33,6 +33,37 @@ export const mockClickUpTasks: ClickUpTask[] = [
     mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/101'],
   },
   {
+    id: 'task-legacy-fe',
+    custom_id: 'LEG001',
+    name: 'FIX: legado FE com tag cr-front-end',
+    description: 'MR: https://gitlab.g4.com/front/flex-case/-/merge_requests/101',
+    status: {
+      status: 'code review',
+      color: '#ffaa00',
+      type: 'custom',
+    },
+    date_created: '1722278400000',
+    date_updated: '1722278400000',
+    creator: {
+      id: 101,
+      username: 'Caio Santos',
+      email: 'caio@g4.com',
+    },
+    assignees: [
+      {
+        id: 101,
+        username: 'Caio Santos',
+        email: 'caio@g4.com',
+      },
+    ],
+    tags: [
+      { name: 'cr-front-end-ok', tag_fg: '#ffffff', tag_bg: '#52c41a' },
+    ],
+    url: 'https://app.clickup.com/t/task-legacy-fe',
+    mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/101'],
+    has_front_ok: true,
+  },
+  {
     id: 'task-2',
     custom_id: 'JUL002',
     name: 'FEAT: Adicionar filtro por data no Dashboard',

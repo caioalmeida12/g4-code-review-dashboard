@@ -35,6 +35,80 @@ export function useApproveMR() {
   });
 }
 
+export interface MergeMRParams {
+  mrIid: number;
+  projectPath?: string;
+  squash?: boolean;
+  taskTitle?: string;
+  taskTags?: Array<string | { name?: string }>;
+  taskId?: string;
+}
+
+export function useMergeMR() {
+  const queryClient = useQueryClient();
+  const tagTaskMutation = useTagTask();
+
+  return useMutation({
+    mutationFn: async ({
+      mrIid,
+      projectPath,
+      squash,
+      taskTitle,
+      taskTags,
+      taskId,
+    }: MergeMRParams) => {
+      const res = await fetch(`/api/gitlab/mrs/${mrIid}/merge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectPath,
+          squash,
+          taskTitle,
+          taskTags,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "Falha ao mergear MR no GitLab");
+      }
+      if (taskId) {
+        await tagTaskMutation.mutateAsync({ taskId, tag: "cr-ok" });
+      }
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mrs"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+}
+
+export interface ReturnWithReasonParams {
+  taskId: string;
+  reasonId: import("../../utils/mergePolicy").ReturnReasonId;
+  otherText?: string;
+}
+
+export function useReturnWithReason() {
+  const tagTaskMutation = useTagTask();
+  const updateStatusMutation = useUpdateTaskStatus();
+  const postCommentMutation = usePostClickUpComment();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ taskId, reasonId, otherText }: ReturnWithReasonParams) => {
+      const { buildReturnComment } = await import("../../utils/mergePolicy");
+      const commentText = buildReturnComment(reasonId, otherText);
+      await tagTaskMutation.mutateAsync({ taskId, tag: "cr-corrigir" });
+      await updateStatusMutation.mutateAsync({ taskId, status: "em correção" });
+      await postCommentMutation.mutateAsync({ taskId, commentText });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+}
+
 export function useTagTask() {
   const queryClient = useQueryClient();
 

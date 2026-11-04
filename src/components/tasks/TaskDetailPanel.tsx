@@ -2,10 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskMRs } from '../../hooks/entities/useMRs';
+import { useMergeMR } from '../../hooks/entities/useCRActions';
 import { MRList } from '../mr/MRList';
 import { MRDiffViewer } from '../mr/MRDiffViewer';
 import { PipelineViewer } from '../pipeline/PipelineViewer';
 import { getMRProjectName, isFrontendMR } from '../../utils/mrUtils';
+import { detectCrModel } from '../../utils/crModel';
+import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
+import { mismatchToReturnReason, type ReturnReasonId } from '../../utils/mergePolicy';
 import {
   ExternalLink,
   User,
@@ -20,11 +24,13 @@ import {
   XCircle,
   Clock,
   Loader2,
+  GitMerge,
 } from 'lucide-react';
 
 interface TaskDetailPanelProps {
   onOpenApproveModal?: (taskId: string, customId?: string, mrIid?: number, withoutAdvancing?: boolean) => void;
   onOpenCorrectionModal?: (taskId: string, customId?: string, mrIid?: number) => void;
+  onOpenDevolverModal?: (taskId: string, customId?: string, reasonId?: ReturnReasonId) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
 }
@@ -32,6 +38,7 @@ interface TaskDetailPanelProps {
 export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onOpenApproveModal,
   onOpenCorrectionModal,
+  onOpenDevolverModal,
   isExpanded,
   onToggleExpand,
 }) => {
@@ -39,6 +46,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const { tasks } = useTasks({ status, search, showBackend });
   const { mrs: taskMrs, isFetching: isMRsFetching } = useTaskMRs(taskId);
   const [activeTab, setActiveTab] = useState<'details' | 'diff' | 'pipeline'>('details');
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const mergeMRMutation = useMergeMR();
 
   const selectedTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
   const isValidMrId = Boolean(mrId) && mrId !== 'undefined';
@@ -77,6 +86,40 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const selectedMrIsFrontend = selectedMr ? isFrontendMR(selectedMr) : true;
   const selectedMrProjectName = selectedMr ? getMRProjectName(selectedMr) : '';
   const mrPipelineStatus = selectedMr?.pipeline?.status;
+  const crModel = detectCrModel(selectedTask.tags);
+  const mergeReadiness = evaluateTaskMergeReadiness(
+    selectedTask,
+    taskMrs,
+    numericMrIid,
+  );
+
+  const handleMergeClick = async () => {
+    if (!mergeReadiness.primaryMr || !mergeReadiness.gate.allowed) return;
+    setMergeError(null);
+    try {
+      await mergeMRMutation.mutateAsync({
+        mrIid: mergeReadiness.primaryMr.iid,
+        projectPath: mergeReadiness.primaryMr.project_path,
+        squash: mergeReadiness.squash,
+        taskTitle: selectedTask.name,
+        taskTags: selectedTask.tags,
+        taskId: selectedTask.id,
+      });
+    } catch (err: any) {
+      setMergeError(err?.message || 'Falha ao mergear');
+    }
+  };
+
+  const handleDevolverClick = () => {
+    const reason =
+      mismatchToReturnReason(mergeReadiness.baseMismatch) ||
+      (!mergeReadiness.synced ? 'mr_not_synced' : 'other');
+    onOpenDevolverModal?.(
+      selectedTask.id,
+      selectedTask.custom_id || undefined,
+      reason as ReturnReasonId,
+    );
+  };
 
   let pipelineTabClass = 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/50';
   let PipelineTabIcon = Activity;
@@ -141,7 +184,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
           {/* Action Buttons in Header */}
           <div className="flex flex-wrap items-center gap-2">
-            {onOpenApproveModal && (
+            {crModel === 'old' && onOpenApproveModal && (
               <div className="inline-flex items-center rounded overflow-hidden shadow-sm shadow-emerald-600/20">
                 <button
                   type="button"
@@ -177,7 +220,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             )}
 
-            {onOpenCorrectionModal && (
+            {crModel === 'old' && onOpenCorrectionModal && (
               <button
                 type="button"
                 onClick={() =>
@@ -192,6 +235,50 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Enviar para Correção
               </button>
+            )}
+
+            {crModel === 'new' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleMergeClick}
+                  disabled={!mergeReadiness.gate.allowed || mergeMRMutation.isPending}
+                  title={mergeReadiness.gate.reason || 'Merge imediato (modelo novo)'}
+                  className="inline-flex items-center gap-1.5 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-semibold px-3 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  data-testid="merge-mr-btn"
+                >
+                  {mergeMRMutation.isPending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <GitMerge className="w-3.5 h-3.5" />
+                  )}
+                  Merge
+                </button>
+                {onOpenDevolverModal && (
+                  <button
+                    type="button"
+                    onClick={handleDevolverClick}
+                    className="inline-flex items-center gap-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-semibold px-3 py-1 rounded transition-colors"
+                    data-testid="devolver-btn"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Devolver
+                  </button>
+                )}
+                {!mergeReadiness.gate.allowed && (
+                  <span
+                    className="text-[10px] text-amber-400/90 max-w-[220px] truncate"
+                    data-testid="merge-blocked-reason"
+                    title={mergeReadiness.gate.reason || ''}
+                  >
+                    {mergeReadiness.gate.reason}
+                  </span>
+                )}
+                {mergeError && (
+                  <span className="text-[10px] text-rose-400" data-testid="merge-error">
+                    {mergeError}
+                  </span>
+                )}
+              </>
             )}
 
             <a
@@ -320,11 +407,17 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   {selectedTask.tags.map((t) => {
                     const tName = t.name.toLowerCase().trim();
                     let styleClass = 'bg-slate-800 text-slate-200 border-slate-700';
-                    if (tName === 'cr-front-end-ok' || tName === 'cr-front-ok' || tName === 'front-end-ok') {
+                    if (
+                      tName === 'cr-ok' ||
+                      tName === 'cr-front-end-ok' ||
+                      tName === 'cr-front-ok' ||
+                      tName === 'front-end-ok'
+                    ) {
                       styleClass = 'bg-emerald-950/90 text-emerald-300 border-emerald-500/50';
                     } else if (tName === 'cr-back-end-ok' || tName === 'cr-backend-ok' || tName === 'cr-back-ok') {
                       styleClass = 'bg-purple-950/90 text-purple-300 border-purple-500/50';
                     } else if (
+                      tName === 'cr-corrigir' ||
                       tName.includes('corrigir') ||
                       tName.includes('pendencia') ||
                       tName.includes('pendência')

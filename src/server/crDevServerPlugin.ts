@@ -3,6 +3,139 @@ import fs from 'fs';
 import path from 'path';
 import https from 'https';
 
+/** Helpers de merge (modelo novo) — autocontidos para o tsconfig nodenext do Vite. */
+
+const PROTECTED_BRANCHES = ['main', 'develop', 'pre-release', 'release', 'lts', 'legacy'];
+const HOMOLOG_TITLE_RE =
+  /\[Homologa[cç][aã]o em [Mm]assa\s+(\d+)\.(\d+)(?:\.(\d+))?\]/i;
+const LEGACY_TAG_RE =
+  /^(cr-front-end-|cr-front-ok$|cr-frontend-ok$|front-end-ok$|cr-back-end-|cr-back-ok$|cr-backend-ok$|back-end-ok$)/;
+
+function normalizeTagName(tag: string | { name?: string }): string {
+  if (typeof tag === 'string') return tag.toLowerCase().trim();
+  return (tag.name || '').toLowerCase().trim();
+}
+
+function detectCrModelLocal(tags: Array<string | { name?: string }>): 'new' | 'old' {
+  return tags.map(normalizeTagName).some((t) => LEGACY_TAG_RE.test(t)) ? 'old' : 'new';
+}
+
+function isBaseOkLocal(title: string, targetBranch: string): boolean {
+  const match = title.match(HOMOLOG_TITLE_RE);
+  const target = (targetBranch || '').trim();
+  if (!match) {
+    return target !== 'pre-release';
+  }
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const isCurrent = major > 26 || (major === 26 && minor >= 9);
+  if (isCurrent) return target === 'pre-release';
+  return false;
+}
+
+function isProtectedLocal(branch: string): boolean {
+  return PROTECTED_BRANCHES.includes((branch || '').trim().toLowerCase());
+}
+
+function shouldSquashLocal(source: string, target: string): boolean {
+  if (isProtectedLocal(source)) return false;
+  if (isProtectedLocal(source) && isProtectedLocal(target)) return false;
+  return true;
+}
+
+function isSyncedLocal(mr: {
+  has_conflicts?: boolean;
+  merge_status?: string;
+  detailed_merge_status?: string;
+  diverged_commits_count?: number;
+}): boolean {
+  if (mr.has_conflicts) return false;
+  const status = (mr.detailed_merge_status || mr.merge_status || '').toLowerCase();
+  if (status === 'need_rebase' || status === 'conflict' || status === 'cannot_be_merged') {
+    return false;
+  }
+  if (typeof mr.diverged_commits_count === 'number' && mr.diverged_commits_count > 0) {
+    return false;
+  }
+  return true;
+}
+
+export function countUnresolvedDiscussions(discussions: unknown): number {
+  if (!Array.isArray(discussions)) return 0;
+  let count = 0;
+  for (const disc of discussions) {
+    const notes = (disc as { notes?: Array<{ resolvable?: boolean; resolved?: boolean }> })?.notes || [];
+    for (const note of notes) {
+      if (note.resolvable === true && note.resolved !== true) count += 1;
+    }
+  }
+  return count;
+}
+
+export function buildMrEnrichmentFields(
+  mrDetails: {
+    has_conflicts?: boolean;
+    merge_status?: string;
+    detailed_merge_status?: string;
+    diverged_commits_count?: number;
+  } | null,
+  discussions?: unknown,
+): {
+  diverged_commits_count: number;
+  synced: boolean;
+  unresolved_discussions_count: number;
+  discussions_resolved: boolean;
+} {
+  const diverged = Number(mrDetails?.diverged_commits_count || 0);
+  const unresolved = countUnresolvedDiscussions(discussions);
+  const synced = isSyncedLocal({
+    has_conflicts: mrDetails?.has_conflicts,
+    merge_status: mrDetails?.merge_status,
+    detailed_merge_status: mrDetails?.detailed_merge_status,
+    diverged_commits_count: diverged,
+  });
+  return {
+    diverged_commits_count: diverged,
+    synced,
+    unresolved_discussions_count: unresolved,
+    discussions_resolved: unresolved === 0,
+  };
+}
+
+export interface MergeGateServerInput {
+  taskTags?: Array<string | { name?: string }>;
+  taskTitle?: string;
+  targetBranch?: string;
+  sourceBranch?: string;
+  pipelineStatus?: string;
+  synced?: boolean;
+  discussionsResolved?: boolean;
+}
+
+export function validateNewModelMergeGates(input: MergeGateServerInput): {
+  ok: boolean;
+  error?: string;
+  squash: boolean;
+} {
+  const squash = shouldSquashLocal(input.sourceBranch || '', input.targetBranch || '');
+  if (detectCrModelLocal(input.taskTags || []) !== 'new') {
+    return { ok: false, error: 'Modelo antigo: merge unificado indisponível', squash };
+  }
+  if (input.discussionsResolved === false) {
+    return { ok: false, error: 'Discussions da MR não resolvidas', squash };
+  }
+  if ((input.pipelineStatus || '').toLowerCase() !== 'success') {
+    return { ok: false, error: 'Pipeline não está verde', squash };
+  }
+  if (input.synced === false) {
+    return { ok: false, error: 'MR não sincronizada à base-alvo', squash };
+  }
+  if (input.taskTitle && !isBaseOkLocal(input.taskTitle, input.targetBranch || '')) {
+    return { ok: false, error: 'Base do MR incorreta para a task', squash };
+  }
+  return { ok: true, squash };
+}
+
 function loadMcpEnv(): Record<string, string> {
   const possiblePaths = [
     path.resolve(process.cwd(), '.env'),
@@ -733,6 +866,18 @@ export function crDevServerPlugin(): PluginOption {
                 mrDetails?.has_conflicts ??
                 (mrDetails?.merge_status === 'cannot_be_merged' || mrDetails?.detailed_merge_status === 'conflict' || false);
 
+              let discussions: unknown = [];
+              try {
+                discussions = await gitlabRequest(
+                  `/projects/${projectPath}/merge_requests/${mrIid}/discussions`,
+                  'GET',
+                  null,
+                  3000,
+                );
+              } catch (_) {}
+
+              const enrichment = buildMrEnrichmentFields(mrDetails, discussions);
+
               mrs.push({
                 id: Number(mrIid),
                 iid: Number(mrIid),
@@ -746,6 +891,10 @@ export function crDevServerPlugin(): PluginOption {
                 has_conflicts: Boolean(hasConflicts),
                 merge_status: mrDetails?.merge_status || (hasConflicts ? 'cannot_be_merged' : 'can_be_merged'),
                 detailed_merge_status: mrDetails?.detailed_merge_status || (hasConflicts ? 'conflict' : 'mergeable'),
+                diverged_commits_count: enrichment.diverged_commits_count,
+                synced: enrichment.synced,
+                unresolved_discussions_count: enrichment.unresolved_discussions_count,
+                discussions_resolved: enrichment.discussions_resolved,
                 diff_stats: {
                   additions: diffStats.additions,
                   deletions: diffStats.deletions,
@@ -1052,6 +1201,91 @@ export function crDevServerPlugin(): PluginOption {
             }
           }
 
+          // 4.1. GitLab MR Merge Endpoint (modelo novo)
+          if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/merge$/)) {
+            const mrIid = pathname.split('/')[4];
+            invalidateGitLabMrCache(mrIid);
+            let bodyData: any = {};
+            try {
+              const rawBody = await readRequestBody(req);
+              bodyData = rawBody ? JSON.parse(rawBody) : {};
+            } catch (_) {}
+
+            let projectPathParam =
+              bodyData.projectPath || reqUrl.searchParams.get('projectPath');
+            if (!projectPathParam) {
+              projectPathParam = findProjectPathByMrIid(mrIid) || DEFAULT_PROJECT_PATH;
+            }
+            const projectPath = encodeURIComponent(projectPathParam);
+
+            let mrDetails: any = null;
+            let discussions: unknown = [];
+            try {
+              [mrDetails, discussions] = await Promise.all([
+                gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}`, 'GET', null, 4000),
+                gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}/discussions`, 'GET', null, 4000).catch(() => []),
+              ]);
+            } catch (err: any) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: err?.message || 'Falha ao carregar MR' }));
+            }
+
+            const enrichment = buildMrEnrichmentFields(mrDetails, discussions);
+            const pipelineStatus =
+              mrDetails?.head_pipeline?.status || mrDetails?.pipeline?.status || '';
+            const gate = validateNewModelMergeGates({
+              taskTags: bodyData.taskTags,
+              taskTitle: bodyData.taskTitle,
+              targetBranch: mrDetails?.target_branch,
+              sourceBranch: mrDetails?.source_branch,
+              pipelineStatus,
+              synced: enrichment.synced,
+              discussionsResolved: enrichment.discussions_resolved,
+            });
+
+            if (!gate.ok) {
+              res.statusCode = 409;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: false, error: gate.error, mrIid: Number(mrIid) }));
+            }
+
+            const squash =
+              typeof bodyData.squash === 'boolean' ? bodyData.squash : gate.squash;
+
+            try {
+              const gitlabRes = await gitlabRequest(
+                `/projects/${projectPath}/merge_requests/${mrIid}/merge`,
+                'POST',
+                {
+                  squash,
+                  should_remove_source_branch: bodyData.should_remove_source_branch === true,
+                },
+                15000,
+              );
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(
+                JSON.stringify({
+                  success: true,
+                  merged: true,
+                  mrIid: Number(mrIid),
+                  squash,
+                  details: gitlabRes,
+                }),
+              );
+            } catch (err: any) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(
+                JSON.stringify({
+                  success: false,
+                  error: err?.message || 'Falha ao mergear MR',
+                  mrIid: Number(mrIid),
+                }),
+              );
+            }
+          }
+
           // 4.5. GitLab MR Pipeline Retry/Trigger Endpoint
           if (req.method === 'POST' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/pipeline\/retry$/)) {
             const mrIid = pathname.split('/')[4];
@@ -1100,6 +1334,10 @@ export function crDevServerPlugin(): PluginOption {
                   clickupRequest(`/task/${taskId}/tag/${encodeURIComponent('cr-front-end-corrigir')}`, 'DELETE', null, 5000).catch(() => null);
                 } else if (tag === 'cr-front-end-corrigir') {
                   clickupRequest(`/task/${taskId}/tag/${encodeURIComponent('cr-front-end-ok')}`, 'DELETE', null, 5000).catch(() => null);
+                } else if (tag === 'cr-ok') {
+                  clickupRequest(`/task/${taskId}/tag/${encodeURIComponent('cr-corrigir')}`, 'DELETE', null, 5000).catch(() => null);
+                } else if (tag === 'cr-corrigir') {
+                  clickupRequest(`/task/${taskId}/tag/${encodeURIComponent('cr-ok')}`, 'DELETE', null, 5000).catch(() => null);
                 }
               }
               res.setHeader('Content-Type', 'application/json');
