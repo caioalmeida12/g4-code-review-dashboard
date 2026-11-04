@@ -3,6 +3,7 @@ import {
   parseHomologVersion,
   classifyExpectedTarget,
   classifyBaseMismatch,
+  describeBaseMismatch,
   type BaseMismatchReason,
 } from '../baseClassification';
 
@@ -60,6 +61,12 @@ describe('classifyBaseMismatch', () => {
     expect(classifyBaseMismatch('feat: filtro', 'develop')).toBeNull();
   });
 
+  it('feature com target main/master/mensal → feature_wrong_base', () => {
+    expect(classifyBaseMismatch('feat: filtro', 'main')).toBe('feature_wrong_base');
+    expect(classifyBaseMismatch('feat: filtro', 'master')).toBe('feature_wrong_base');
+    expect(classifyBaseMismatch('feat: filtro', 'junho-26')).toBe('feature_wrong_base');
+  });
+
   it('Homolog<26.9 em pre-release → frozen_on_pre_release', () => {
     expect(classifyBaseMismatch('[Homologação em Massa 26.7] x', 'pre-release')).toBe(
       'frozen_on_pre_release',
@@ -72,5 +79,13 @@ describe('classifyBaseMismatch', () => {
       'develop',
     );
     expect(reason).toBe('frozen_invalid');
+  });
+});
+
+describe('describeBaseMismatch', () => {
+  it('inclui esperado e atual', () => {
+    const text = describeBaseMismatch('feature_wrong_base', 'feat: x', 'master');
+    expect(text).toMatch(/develop/i);
+    expect(text).toMatch(/master/i);
   });
 });

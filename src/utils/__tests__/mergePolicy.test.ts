@@ -40,6 +40,7 @@ describe('canMergeNewModel', () => {
     pipelineOk: true,
     synced: true,
     baseOk: true,
+    proofAttested: true,
   };
 
   it('permite merge só com todas as pré-condições', () => {
@@ -56,6 +57,13 @@ describe('canMergeNewModel', () => {
     expect(canMergeNewModel({ ...ok, synced: false }).allowed).toBe(false);
     expect(canMergeNewModel({ ...ok, baseOk: false }).allowed).toBe(false);
   });
+
+  it('bloqueia sem atestado de prova', () => {
+    expect(canMergeNewModel({ ...ok, proofAttested: false }).allowed).toBe(false);
+    expect(canMergeNewModel({ ...ok, proofAttested: undefined }).reason).toMatch(
+      /prova de comportamento não atestada/i,
+    );
+  });
 });
 
 describe('RETURN_REASONS / buildReturnComment', () => {
@@ -63,8 +71,10 @@ describe('RETURN_REASONS / buildReturnComment', () => {
     const ids = RETURN_REASONS.map((r) => r.id);
     expect(ids).toContain('homolog_wrong_base');
     expect(ids).toContain('feature_on_pre_release');
+    expect(ids).toContain('feature_wrong_base');
     expect(ids).toContain('frozen_on_pre_release');
     expect(ids).toContain('mr_not_synced');
+    expect(ids).toContain('missing_proof');
     expect(ids).toContain('other');
   });
 
@@ -77,5 +87,16 @@ describe('RETURN_REASONS / buildReturnComment', () => {
   it('inclui texto livre no motivo other', () => {
     const text = buildReturnComment('other', 'rebase pendente com develop');
     expect(text).toContain('rebase pendente com develop');
+  });
+
+  it('comenta ausência de prova', () => {
+    const text = buildReturnComment('missing_proof');
+    expect(text).toMatch(/prova de comportamento/i);
+  });
+
+  it('comenta migração main/master → develop', () => {
+    const text = buildReturnComment('feature_wrong_base');
+    expect(text).toMatch(/develop/i);
+    expect(text).toMatch(/main|master/i);
   });
 });

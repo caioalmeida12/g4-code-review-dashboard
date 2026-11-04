@@ -1,9 +1,10 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MRDiffViewer } from '../MRDiffViewer';
+import { clearMockViewedFilesStore } from '../../../api/mocks/handlers';
 
 const createTestWrapper = () => {
   const queryClient = new QueryClient({
@@ -20,6 +21,10 @@ const createTestWrapper = () => {
 };
 
 describe('MRDiffViewer Component (Slice 3)', () => {
+  beforeEach(() => {
+    clearMockViewedFilesStore();
+  });
+
   it('deve renderizar a árvore de arquivos e as linhas de diff do MR 101', async () => {
     const Wrapper = createTestWrapper();
     render(<MRDiffViewer mrIid={101} />, { wrapper: Wrapper });
@@ -124,6 +129,26 @@ describe('MRDiffViewer Component (Slice 3)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Vistos:\s*1\/1/)).toBeInTheDocument();
       expect(screen.getByText('100% concluído')).toBeInTheDocument();
+    });
+  });
+
+  it('deve chamar onAllFilesViewed ao marcar o último arquivo como visto', async () => {
+    const user = userEvent.setup();
+    const onAllFilesViewed = vi.fn();
+    const Wrapper = createTestWrapper();
+
+    render(<MRDiffViewer mrIid={101} onAllFilesViewed={onAllFilesViewed} />, {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mr-diff-viewer')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId('toggle-current-file-viewed-btn'));
+
+    await waitFor(() => {
+      expect(onAllFilesViewed).toHaveBeenCalledTimes(1);
     });
   });
 

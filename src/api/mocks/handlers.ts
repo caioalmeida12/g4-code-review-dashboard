@@ -4,6 +4,10 @@ import { mockGitLabMRs, mockMRDiffs, mockMRPipelines } from './mockMRs';
 
 const mockViewedFilesStore = new Map<number, Set<string>>();
 
+export function clearMockViewedFilesStore(): void {
+  mockViewedFilesStore.clear();
+}
+
 export const handlers = [
   http.get('*/api/clickup/tasks', ({ request }) => {
     const url = new URL(request.url);
@@ -88,6 +92,18 @@ export const handlers = [
     const taskId = String(params.taskId);
     const body = (await request.json()) as { status: string };
     return HttpResponse.json({ success: true, taskId, status: body.status });
+  }),
+
+  http.get('*/api/clickup/tasks/:taskId/comments', ({ params }) => {
+    const taskId = String(params.taskId);
+    return HttpResponse.json([
+      {
+        id: `mock-comment-${taskId}`,
+        text: 'Prova: teste vermelho→verde e print do fluxo.',
+        date: '1700000000000',
+        user: 'dev',
+      },
+    ]);
   }),
 
   http.post('*/api/clickup/tasks/:taskId/comments', async ({ params, request }) => {

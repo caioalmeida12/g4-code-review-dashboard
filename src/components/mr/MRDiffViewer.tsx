@@ -7,6 +7,7 @@ import {
   useToggleMRFileViewed,
 } from '../../hooks/entities/useMRs';
 import { useReturnToCorrectionForConflict } from '../../hooks/entities/useCRActions';
+import { areAllDiffFilesViewed } from '../../utils/mrUtils';
 import { InlineCommentForm } from './InlineCommentForm';
 import type { CommentFormData } from './InlineCommentForm';
 import {
@@ -41,6 +42,8 @@ interface MRDiffViewerProps {
   taskId?: string;
   targetBranch?: string;
   mrTitle?: string;
+  /** Chamado quando todos os arquivos do MR forem marcados como vistos. */
+  onAllFilesViewed?: () => void;
 }
 
 export interface ParsedDiffLine {
@@ -385,6 +388,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
   taskId,
   targetBranch,
   mrTitle,
+  onAllFilesViewed,
 }) => {
   const { diffs, isLoading, isError } = useMRDiffs(mrIid, projectPath);
   const { comments: gitlabComments } = useMRComments(mrIid, projectPath);
@@ -498,7 +502,21 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
       projectPath,
     });
 
-    if (viewed && (filePath === selectedFile || !selectedFile)) {
+    if (!viewed) return;
+
+    const nextViewed = new Set(viewedFilesSet);
+    nextViewed.add(filePath);
+    const allViewed = areAllDiffFilesViewed(
+      diffs.map((d) => d.new_path),
+      nextViewed,
+    );
+
+    if (allViewed && onAllFilesViewed) {
+      onAllFilesViewed();
+      return;
+    }
+
+    if (filePath === selectedFile || !selectedFile) {
       const nextPath = getNextFileToSelect(filePath);
       if (nextPath) {
         setSelectedFile(nextPath);

@@ -2,37 +2,73 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskMRs } from '../../hooks/entities/useMRs';
-import { useMergeMR } from '../../hooks/entities/useCRActions';
+import { useMergeMR, useReturnWithReason } from '../../hooks/entities/useCRActions';
 import { MRList } from '../mr/MRList';
 import { MRDiffViewer } from '../mr/MRDiffViewer';
 import { PipelineViewer } from '../pipeline/PipelineViewer';
-import { getMRProjectName, isFrontendMR } from '../../utils/mrUtils';
+import {
+  ReviewChecklist,
+  type OtherReviewActionId,
+} from '../actions/ReviewChecklist';
+import { getMRProjectName, getNextMrIid, isFrontendMR } from '../../utils/mrUtils';
 import { detectCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
 import { mismatchToReturnReason, type ReturnReasonId } from '../../utils/mergePolicy';
 import {
-  ExternalLink,
+  isProofAttestedInSession,
+  setProofAttestedInSession,
+} from '../../utils/proofAttestationSession';
+import {
+  isDiffReviewedInSession,
+  setDiffReviewedInSession,
+} from '../../utils/diffReviewSession';
+import {
+  resolveReviewIntention,
+  type ReviewPrimaryActionId,
+} from '../../utils/resolveReviewIntention';
+import {
   User,
   Tag,
   FileText,
-  CheckCircle,
   ArrowLeft,
   GitPullRequest,
-  RotateCcw,
   Activity,
   CheckCircle2,
   XCircle,
   Clock,
   Loader2,
-  GitMerge,
 } from 'lucide-react';
 
 interface TaskDetailPanelProps {
-  onOpenApproveModal?: (taskId: string, customId?: string, mrIid?: number, withoutAdvancing?: boolean) => void;
+  onOpenApproveModal?: (
+    taskId: string,
+    customId?: string,
+    mrIid?: number,
+    withoutAdvancing?: boolean,
+    slimConfirm?: boolean,
+  ) => void;
   onOpenCorrectionModal?: (taskId: string, customId?: string, mrIid?: number) => void;
   onOpenDevolverModal?: (taskId: string, customId?: string, reasonId?: ReturnReasonId) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+}
+
+function buildOtherActionIds(
+  primaryId: ReviewPrimaryActionId,
+  model: 'old' | 'new',
+  hasClickUp: boolean,
+): OtherReviewActionId[] {
+  const ids: OtherReviewActionId[] = ['return_generic'];
+  if (model === 'old') {
+    if (primaryId !== 'approve_without_advancing') ids.push('approve_without_advancing');
+    if (primaryId !== 'approve_move_qa' && primaryId !== 'approve_keep_cr') {
+      ids.push('approve_move_qa');
+    }
+  } else if (primaryId !== 'merge') {
+    ids.push('merge');
+  }
+  if (hasClickUp) ids.push('open_clickup');
+  return ids;
 }
 
 export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
@@ -47,7 +83,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const { mrs: taskMrs, isFetching: isMRsFetching } = useTaskMRs(taskId);
   const [activeTab, setActiveTab] = useState<'details' | 'diff' | 'pipeline'>('details');
   const [mergeError, setMergeError] = useState<string | null>(null);
+  const [proofAttested, setProofAttested] = useState(false);
+  const [proofNotFound, setProofNotFound] = useState(false);
+  const [diffReviewed, setDiffReviewed] = useState(false);
   const mergeMRMutation = useMergeMR();
+  const returnWithReasonMutation = useReturnWithReason();
 
   const selectedTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
   const isValidMrId = Boolean(mrId) && mrId !== 'undefined';
@@ -60,6 +100,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
       setMrId('');
     }
     prevTaskIdRef.current = taskId;
+    setProofAttested(taskId ? isProofAttestedInSession(taskId) : false);
+    setProofNotFound(false);
+    setMergeError(null);
   }, [taskId, setMrId]);
 
   // Quando mrId muda na URL, ativa automaticamente a aba do Diff se mrId estiver preenchido
@@ -71,6 +114,22 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     }
   }, [mrId, isValidMrId]);
 
+  const rawNumericIidEarly = isValidMrId ? Number(mrId) : null;
+  const numericMrIidEarly =
+    rawNumericIidEarly !== null && !isNaN(rawNumericIidEarly) ? rawNumericIidEarly : null;
+  const effectiveMrIidForSession =
+    numericMrIidEarly ??
+    (taskMrs[0]?.iid != null ? Number(taskMrs[0].iid) : null);
+
+  // Diff por MR: reidrata ao trocar MR (prova permanece por task)
+  useEffect(() => {
+    if (!taskId || effectiveMrIidForSession == null) {
+      setDiffReviewed(false);
+      return;
+    }
+    setDiffReviewed(isDiffReviewedInSession(taskId, effectiveMrIidForSession));
+  }, [taskId, effectiveMrIidForSession]);
+
   if (!taskId || !selectedTask) {
     return (
       <div className="h-full flex items-center justify-center p-8 text-center text-slate-500 bg-slate-900 border border-slate-800 rounded-lg">
@@ -81,8 +140,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
   const rawNumericIid = isValidMrId ? Number(mrId) : null;
   const numericMrIid = rawNumericIid !== null && !isNaN(rawNumericIid) ? rawNumericIid : null;
+  const effectiveMrIid =
+    numericMrIid ?? (taskMrs[0]?.iid != null ? Number(taskMrs[0].iid) : null);
 
-  const selectedMr = taskMrs.find((m) => m.iid === numericMrIid);
+  const selectedMr = taskMrs.find((m) => m.iid === numericMrIid) || taskMrs[0];
   const selectedMrIsFrontend = selectedMr ? isFrontendMR(selectedMr) : true;
   const selectedMrProjectName = selectedMr ? getMRProjectName(selectedMr) : '';
   const mrPipelineStatus = selectedMr?.pipeline?.status;
@@ -91,10 +152,55 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     selectedTask,
     taskMrs,
     numericMrIid,
+    proofAttested,
   );
 
+  const isMixed = Boolean(
+    selectedTask.is_mixed ||
+      selectedTask.touches_backend ||
+      selectedTask.tags?.some((t) => t.name.toLowerCase().includes('back')),
+  );
+  const hasBackEndOk = Boolean(
+    selectedTask.has_back_ok ||
+      selectedTask.tags?.some((t) => {
+        const tagLower = t.name.toLowerCase().trim();
+        return (
+          tagLower === 'cr-back-end-ok' ||
+          tagLower === 'cr-backend-ok' ||
+          tagLower === 'cr-back-ok'
+        );
+      }),
+  );
+
+  const intention = resolveReviewIntention({
+    model: crModel,
+    hasMr: taskMrs.length > 0,
+    mrsLoading: isMRsFetching && taskMrs.length === 0,
+    baseOk: mergeReadiness.baseOk,
+    proofAttested,
+    proofNotFound,
+    diffReviewed,
+    pipelineOk: mergeReadiness.pipelineOk,
+    discussionsResolved: mergeReadiness.discussionsResolved,
+    synced: mergeReadiness.synced,
+    isMixed,
+    hasBackEndOk,
+  });
+
+  const handleProofAttestedChange = (value: boolean) => {
+    setProofAttestedInSession(selectedTask.id, value);
+    setProofAttested(value);
+  };
+
+  const handleDiffReviewedChange = (value: boolean) => {
+    if (effectiveMrIid != null) {
+      setDiffReviewedInSession(selectedTask.id, effectiveMrIid, value);
+    }
+    setDiffReviewed(value);
+  };
+
   const handleMergeClick = async () => {
-    if (!mergeReadiness.primaryMr || !mergeReadiness.gate.allowed) return;
+    if (!mergeReadiness.primaryMr || !mergeReadiness.gate.allowed || !proofAttested) return;
     setMergeError(null);
     try {
       await mergeMRMutation.mutateAsync({
@@ -104,14 +210,16 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         taskTitle: selectedTask.name,
         taskTags: selectedTask.tags,
         taskId: selectedTask.id,
+        proofAttested: true,
       });
     } catch (err: any) {
       setMergeError(err?.message || 'Falha ao mergear');
     }
   };
 
-  const handleDevolverClick = () => {
+  const handleDevolverClick = (reasonOverride?: ReturnReasonId) => {
     const reason =
+      reasonOverride ||
       mismatchToReturnReason(mergeReadiness.baseMismatch) ||
       (!mergeReadiness.synced ? 'mr_not_synced' : 'other');
     onOpenDevolverModal?.(
@@ -119,6 +227,86 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
       selectedTask.custom_id || undefined,
       reason as ReturnReasonId,
     );
+  };
+
+  const openApprove = (withoutAdvancing: boolean, slim: boolean) => {
+    onOpenApproveModal?.(
+      selectedTask.id,
+      selectedTask.custom_id || undefined,
+      effectiveMrIid ?? undefined,
+      withoutAdvancing,
+      slim,
+    );
+  };
+
+  const handlePrimaryAction = async (id: ReviewPrimaryActionId) => {
+    setMergeError(null);
+    if (id === 'return_base') {
+      if (crModel === 'new') handleDevolverClick(mismatchToReturnReason(mergeReadiness.baseMismatch) || 'feature_wrong_base');
+      else {
+        onOpenCorrectionModal?.(
+          selectedTask.id,
+          selectedTask.custom_id || undefined,
+          effectiveMrIid ?? undefined,
+        );
+      }
+      return;
+    }
+    if (id === 'return_missing_proof') {
+      try {
+        await returnWithReasonMutation.mutateAsync({
+          taskId: selectedTask.id,
+          reasonId: 'missing_proof',
+        });
+      } catch (err: any) {
+        setMergeError(err?.message || 'Falha ao devolver pedindo prova');
+      }
+      return;
+    }
+    if (id === 'return_pipeline') {
+      handleDevolverClick('other');
+      return;
+    }
+    if (id === 'merge') {
+      await handleMergeClick();
+      return;
+    }
+    if (id === 'approve_without_advancing') {
+      openApprove(true, true);
+      return;
+    }
+    if (id === 'approve_keep_cr' || id === 'approve_move_qa') {
+      openApprove(false, true);
+    }
+  };
+
+  const handleOtherAction = (id: OtherReviewActionId) => {
+    if (id === 'open_clickup' && selectedTask.url) {
+      window.open(selectedTask.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (id === 'return_generic') {
+      if (crModel === 'new') handleDevolverClick();
+      else {
+        onOpenCorrectionModal?.(
+          selectedTask.id,
+          selectedTask.custom_id || undefined,
+          effectiveMrIid ?? undefined,
+        );
+      }
+      return;
+    }
+    if (id === 'approve_without_advancing') {
+      openApprove(true, false);
+      return;
+    }
+    if (id === 'approve_move_qa') {
+      openApprove(false, false);
+      return;
+    }
+    if (id === 'merge') {
+      void handleMergeClick();
+    }
   };
 
   let pipelineTabClass = 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/50';
@@ -182,126 +370,56 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             )}
           </div>
 
-          {/* Action Buttons in Header */}
-          <div className="flex flex-wrap items-center gap-2">
-            {crModel === 'old' && onOpenApproveModal && (
-              <div className="inline-flex items-center rounded overflow-hidden shadow-sm shadow-emerald-600/20">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenApproveModal(
-                      selectedTask.id,
-                      selectedTask.custom_id || undefined,
-                      numericMrIid ? numericMrIid : undefined,
-                      false
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-semibold px-3 py-1 transition-colors"
-                  data-testid="approve-and-move-btn"
-                >
-                  <CheckCircle className="w-3.5 h-3.5" /> Aprovar e Mover
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenApproveModal(
-                      selectedTask.id,
-                      selectedTask.custom_id || undefined,
-                      numericMrIid ? numericMrIid : undefined,
-                      true
-                    )
-                  }
-                  className="inline-flex items-center gap-1 text-xs text-emerald-100 bg-emerald-700 hover:bg-emerald-600 font-medium px-2.5 py-1 border-l border-emerald-500/50 transition-colors"
-                  title="Marcar como aprovado com tag no ClickUp, sem aprovar no GitLab e sem mover status (ex: pipelines sem runner)"
-                  data-testid="approve-without-advancing-btn"
-                >
-                  (Sem Avançar)
-                </button>
-              </div>
-            )}
-
-            {crModel === 'old' && onOpenCorrectionModal && (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenCorrectionModal(
-                    selectedTask.id,
-                    selectedTask.custom_id || undefined,
-                    numericMrIid ? numericMrIid : undefined
-                  )
-                }
-                className="inline-flex items-center gap-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-semibold px-3 py-1 rounded transition-colors shadow-sm shadow-amber-600/20"
-                data-testid="send-to-correction-btn"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Enviar para Correção
-              </button>
-            )}
-
-            {crModel === 'new' && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleMergeClick}
-                  disabled={!mergeReadiness.gate.allowed || mergeMRMutation.isPending}
-                  title={mergeReadiness.gate.reason || 'Merge imediato (modelo novo)'}
-                  className="inline-flex items-center gap-1.5 text-xs text-white bg-emerald-600 hover:bg-emerald-500 font-semibold px-3 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  data-testid="merge-mr-btn"
-                >
-                  {mergeMRMutation.isPending ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <GitMerge className="w-3.5 h-3.5" />
-                  )}
-                  Merge
-                </button>
-                {onOpenDevolverModal && (
-                  <button
-                    type="button"
-                    onClick={handleDevolverClick}
-                    className="inline-flex items-center gap-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-semibold px-3 py-1 rounded transition-colors"
-                    data-testid="devolver-btn"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Devolver
-                  </button>
-                )}
-                {!mergeReadiness.gate.allowed && (
-                  <span
-                    className="text-[10px] text-amber-400/90 max-w-[220px] truncate"
-                    data-testid="merge-blocked-reason"
-                    title={mergeReadiness.gate.reason || ''}
-                  >
-                    {mergeReadiness.gate.reason}
-                  </span>
-                )}
-                {mergeError && (
-                  <span className="text-[10px] text-rose-400" data-testid="merge-error">
-                    {mergeError}
-                  </span>
-                )}
-              </>
-            )}
-
-            <a
-              href={selectedTask.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded transition-colors"
+          {isValidMrId && onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded border border-slate-700 transition-colors font-mono"
+              title={isExpanded ? 'Restaurar visualização lado a lado' : 'Expandir tela cheia para leitura do diff'}
+              data-testid="toggle-expand-btn"
             >
-              ClickUp <ExternalLink className="w-3 h-3" />
-            </a>
+              {isExpanded ? '↙ Restringir' : '⤢ Expandir Tela Cheia'}
+            </button>
+          )}
+        </div>
 
-            {isValidMrId && onToggleExpand && (
-              <button
-                type="button"
-                onClick={onToggleExpand}
-                className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded border border-slate-700 transition-colors font-mono"
-                title={isExpanded ? 'Restaurar visualização lado a lado' : 'Expandir tela cheia para leitura do diff'}
-                data-testid="toggle-expand-btn"
-              >
-                {isExpanded ? '↙ Restringir' : '⤢ Expandir Tela Cheia'}
-              </button>
+        <div className="mb-3">
+          <ReviewChecklist
+            intention={intention}
+            taskUrl={selectedTask.url}
+            proofAttested={proofAttested}
+            proofNotFound={proofNotFound}
+            diffReviewed={diffReviewed}
+            onProofAttestedChange={handleProofAttestedChange}
+            onProofNotFoundChange={setProofNotFound}
+            onDiffReviewedChange={handleDiffReviewedChange}
+            onPrimaryAction={(id) => void handlePrimaryAction(id)}
+            onOtherAction={handleOtherAction}
+            primaryPending={
+              mergeMRMutation.isPending || returnWithReasonMutation.isPending
+            }
+            otherActionIds={buildOtherActionIds(
+              intention.primary.id,
+              crModel,
+              Boolean(selectedTask.url),
             )}
-          </div>
+          />
+          {mergeError && (
+            <p className="mt-1.5 text-[10px] text-rose-400" data-testid="merge-error">
+              {mergeError}
+            </p>
+          )}
+          {crModel === 'new' &&
+            !mergeReadiness.gate.allowed &&
+            intention.primary.id === 'merge' && (
+              <p
+                className="mt-1.5 text-[10px] text-amber-400/90"
+                data-testid="merge-blocked-reason"
+                title={mergeReadiness.gate.reason || ''}
+              >
+                {mergeReadiness.gate.reason}
+              </p>
+            )}
         </div>
         <h2 className="text-sm font-semibold text-slate-100 leading-snug">
           {selectedTask.name}
@@ -380,6 +498,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               taskId={selectedTask.id}
               targetBranch={selectedMr?.target_branch}
               mrTitle={selectedMr?.title}
+              onAllFilesViewed={() => {
+                const nextMrIid = getNextMrIid(taskMrs, numericMrIid);
+                if (nextMrIid !== null) {
+                  setMrId(String(nextMrIid));
+                }
+              }}
             />
           </div>
         ) : activeTab === 'pipeline' && numericMrIid ? (

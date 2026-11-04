@@ -11,7 +11,7 @@ export const mockGitLabMRs: Record<string, GitLabMR[]> = {
       state: 'opened',
       web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/101',
       source_branch: 'fix/LEG001-master',
-      target_branch: 'master',
+      target_branch: 'develop',
       author: { name: 'Caio Santos', username: 'caio.santos' },
       pipeline: {
         id: 9901,
@@ -31,7 +31,7 @@ export const mockGitLabMRs: Record<string, GitLabMR[]> = {
       state: 'opened',
       web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/101',
       source_branch: 'fix/JUL000-corrigir-socket-timeout-master',
-      target_branch: 'master',
+      target_branch: 'develop',
       has_conflicts: false,
       detailed_merge_status: 'mergeable',
       synced: true,
@@ -73,7 +73,7 @@ export const mockGitLabMRs: Record<string, GitLabMR[]> = {
       state: 'opened',
       web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/102',
       source_branch: 'feat/JUL002-date-range-filter',
-      target_branch: 'master',
+      target_branch: 'develop',
       author: {
         name: 'Ana Silva',
         username: 'ana.silva',

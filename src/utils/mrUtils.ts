@@ -1,5 +1,27 @@
 import type { GitLabMR } from '../types/mr';
 
+/** Próximo MR na lista da task após o atual; null se for o último ou não estiver na lista. */
+export function getNextMrIid(
+  mrs: Array<Pick<GitLabMR, 'iid' | 'id'> | { iid?: number; id?: number }>,
+  currentMrIid: number,
+): number | null {
+  const iids = mrs
+    .map((m) => (typeof m.iid === 'number' ? m.iid : m.id))
+    .filter((id): id is number => typeof id === 'number' && !Number.isNaN(id));
+  const idx = iids.findIndex((id) => id === currentMrIid);
+  if (idx === -1 || idx >= iids.length - 1) return null;
+  return iids[idx + 1] ?? null;
+}
+
+export function areAllDiffFilesViewed(
+  filePaths: string[],
+  viewedFiles: Iterable<string>,
+): boolean {
+  if (filePaths.length === 0) return false;
+  const viewed = new Set(viewedFiles);
+  return filePaths.every((path) => viewed.has(path));
+}
+
 export interface MrSyncInput {
   detailed_merge_status?: string | null;
   merge_status?: string | null;

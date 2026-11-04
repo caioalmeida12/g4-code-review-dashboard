@@ -6,11 +6,19 @@ import {
   usePostClickUpComment,
   useReturnToCorrectionForPipeline,
   useReturnToCorrectionForConflict,
+  useReturnWithReason,
 } from '../../hooks/entities/useCRActions';
 import { useTaskMRs, useMRPipeline } from '../../hooks/entities/useMRs';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getMRProjectName } from '../../utils/mrUtils';
+import { detectCrModel } from '../../utils/crModel';
+import { classifyBaseMismatch } from '../../utils/baseClassification';
+import { buildReturnComment, mismatchToReturnReason } from '../../utils/mergePolicy';
+import { PROOF_ATTESTED_AUDIT_COMMENT } from '../../utils/proofAttestation';
+import { isProofAttestedInSession } from '../../utils/proofAttestationSession';
+import { ProofAttestationBlock } from './ProofAttestationBlock';
+import { BaseMismatchBanner } from './BaseMismatchBanner';
 import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers, MessageSquare } from 'lucide-react';
 
 interface ApproveAndTagModalProps {
@@ -20,6 +28,8 @@ interface ApproveAndTagModalProps {
   taskCustomId?: string;
   mrIid?: number;
   initialWithoutAdvancing?: boolean;
+  /** Confirmação enxuta a partir do checklist (sem painel de checkboxes). */
+  slimConfirm?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -31,6 +41,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   taskCustomId,
   mrIid,
   initialWithoutAdvancing = false,
+  slimConfirm = false,
   onClose,
   onSuccess,
 }) => {
@@ -46,6 +57,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const [commentText, setCommentText] = useState('');
   const [confirmUnfinishedPipeline, setConfirmUnfinishedPipeline] = useState(false);
   const [confirmMissingBackend, setConfirmMissingBackend] = useState(false);
+  const [proofAttested, setProofAttested] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -103,7 +115,10 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
     }
     setConfirmUnfinishedPipeline(false);
     setConfirmMissingBackend(false);
-  }, [mode, isReject, taskId, isOpen, needsBackendOk, initialWithoutAdvancing]);
+    setProofAttested(
+      !isReject && slimConfirm ? isProofAttestedInSession(taskId) : false,
+    );
+  }, [mode, isReject, taskId, isOpen, needsBackendOk, initialWithoutAdvancing, slimConfirm]);
 
   const handleWithoutAdvancingToggle = (checked: boolean) => {
     setWithoutAdvancing(checked);
@@ -147,8 +162,56 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const postCommentMutation = usePostClickUpComment();
   const returnToCorrectionMutation = useReturnToCorrectionForPipeline();
   const returnToCorrectionForConflictMutation = useReturnToCorrectionForConflict();
+  const returnWithReasonMutation = useReturnWithReason();
+  const crModel = detectCrModel(currentTask?.tags || []);
+  const taskTitle = currentTask?.name || '';
+  const baseMismatch =
+    targetMr?.target_branch != null
+      ? classifyBaseMismatch(taskTitle, targetMr.target_branch)
+      : null;
+  const baseBlocksAdvance = !isReject && Boolean(baseMismatch);
 
   if (!isOpen) return null;
+
+  const handleBaseMismatchReturn = async () => {
+    setErrorMsg(null);
+    try {
+      const reasonId = mismatchToReturnReason(baseMismatch) || 'feature_wrong_base';
+      if (crModel === 'new') {
+        await returnWithReasonMutation.mutateAsync({ taskId, reasonId });
+      } else {
+        await returnToCorrectionMutation.mutateAsync({
+          taskId,
+          comment: buildReturnComment(reasonId),
+        });
+      }
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Falha ao devolver por base errada');
+    }
+  };
+
+  const handleProofNotFoundReturn = async () => {
+    setErrorMsg(null);
+    try {
+      if (crModel === 'new') {
+        await returnWithReasonMutation.mutateAsync({
+          taskId,
+          reasonId: 'missing_proof',
+        });
+      } else {
+        await returnToCorrectionMutation.mutateAsync({
+          taskId,
+          comment: buildReturnComment('missing_proof'),
+        });
+      }
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Falha ao devolver pedindo prova');
+    }
+  };
 
   const handleQuickReturnToCorrection = async () => {
     setIsSubmitting(true);
@@ -214,6 +277,18 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
         return;
       }
 
+      if (!isReject && !proofAttested) {
+        setErrorMsg('Marque "Vi a prova na task" antes de aprovar.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (!isReject && baseMismatch) {
+        setErrorMsg('Base do MR incorreta — devolva pedindo migração antes de aprovar.');
+        setIsSubmitting(false);
+        return;
+      }
+
       // 1. Atualiza o status da tarefa no ClickUp (Ação principal)
       await updateStatusMutation.mutateAsync({ taskId, status: targetStatus });
 
@@ -224,7 +299,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
         });
       }
 
-      // 3. Posta o comentário no ClickUp (se informado)
+      // 3. Posta o comentário no ClickUp (se informado) + auditoria de prova no approve
       if (addComment) {
         const textToSend = commentText.trim() || (isReject ? 'Tarefa retornada para correção no Code Review.' : '');
         if (textToSend) {
@@ -235,6 +310,13 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
             console.warn('[CR-WEB] Falha ao enviar comentário:', err?.message || err);
           });
         }
+      }
+      if (!isReject && proofAttested) {
+        await postCommentMutation
+          .mutateAsync({ taskId, commentText: PROOF_ATTESTED_AUDIT_COMMENT })
+          .catch((err) => {
+            console.warn('[CR-WEB] Falha ao registrar atestado de prova:', err?.message || err);
+          });
       }
 
       // 4. Aprova os MRs no GitLab (se habilitado)
@@ -308,8 +390,60 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
             </div>
           )}
 
+          {baseMismatch && targetMr && (
+            <BaseMismatchBanner
+              reason={baseMismatch}
+              taskTitle={taskTitle}
+              actualTarget={targetMr.target_branch}
+              onDevolver={handleBaseMismatchReturn}
+            />
+          )}
+
+          {slimConfirm && !isReject ? (
+            <div
+              className="space-y-2 bg-slate-950/40 p-3 rounded-lg border border-emerald-800/40"
+              data-testid="approve-slim-summary"
+            >
+              <p className="text-slate-100 font-semibold text-xs">Confirmar intenção</p>
+              <ul className="text-slate-300 space-y-1 list-disc list-inside">
+                <li>
+                  Tag <span className="font-mono text-emerald-300">{selectedTag}</span>
+                </li>
+                <li>Status: {targetStatus}</li>
+                {approveMr && effectiveMrIid ? (
+                  <li>Aprovar MR #{effectiveMrIid} no GitLab</li>
+                ) : (
+                  <li>Sem aprovar no GitLab</li>
+                )}
+                <li>{proofAttested ? 'Prova atestada' : 'Prova ainda não atestada'}</li>
+                {needsBackendOk ? (
+                  <li>Tarefa mista — permanece em Code Review sem cr-back-end-ok</li>
+                ) : null}
+              </ul>
+            </div>
+          ) : null}
+
           {/* Action Checkboxes */}
-          <div className="space-y-3 bg-slate-950/40 p-3 rounded-lg border border-slate-800/60">
+          <div
+            className={`space-y-3 bg-slate-950/40 p-3 rounded-lg border border-slate-800/60 ${
+              slimConfirm && !isReject ? 'hidden' : ''
+            }`}
+          >
+            {!isReject && (
+              <ProofAttestationBlock
+                taskId={taskId}
+                taskUrl={currentTask?.url}
+                attested={proofAttested}
+                onAttestedChange={setProofAttested}
+                syncSession={false}
+                onProofNotFound={handleProofNotFoundReturn}
+                proofNotFoundPending={
+                  returnToCorrectionMutation.isPending ||
+                  returnWithReasonMutation.isPending
+                }
+              />
+            )}
+
             {!isReject && (
               <label className="flex items-start gap-3 cursor-pointer pb-2.5 border-b border-slate-800/60">
                 <input
@@ -406,22 +540,24 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           </div>
 
           {/* Status Selection */}
-          <div className="space-y-1.5">
-            <label className="block text-slate-400 font-medium">
-              Mover status no ClickUp para:
-            </label>
-            <select
-              value={targetStatus}
-              onChange={(e) => setTargetStatus(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 focus:outline-none focus:border-blue-500 font-mono text-xs"
-              data-testid="status-select"
-            >
-              <option value="em correção">Em Correção</option>
-              <option value="qa">QA / Homologação</option>
-              <option value="aprovado">Aprovado / Concluído</option>
-              <option value="code review">Code Review (Manter)</option>
-            </select>
-          </div>
+          {!(slimConfirm && !isReject) && (
+            <div className="space-y-1.5">
+              <label className="block text-slate-400 font-medium">
+                Mover status no ClickUp para:
+              </label>
+              <select
+                value={targetStatus}
+                onChange={(e) => setTargetStatus(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 focus:outline-none focus:border-blue-500 font-mono text-xs"
+                data-testid="status-select"
+              >
+                <option value="em correção">Em Correção</option>
+                <option value="qa">QA / Homologação</option>
+                <option value="aprovado">Aprovado / Concluído</option>
+                <option value="code review">Code Review (Manter)</option>
+              </select>
+            </div>
+          )}
 
           {/* Merge Conflict Warning Banner */}
           {targetMrHasConflict && (
@@ -476,7 +612,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           )}
 
           {/* Pipeline Warning & Required Confirmation */}
-          {showPipelineWarning && (
+          {showPipelineWarning && !(slimConfirm && !isReject) && (
             <div
               className={`p-3.5 rounded-lg border flex flex-col gap-2 ${
                 pipelineStatus === 'failed'
@@ -543,7 +679,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           )}
 
           {/* Mixed Task Notice & Backend Approval Requirement */}
-          {needsBackendOk && (
+          {needsBackendOk && !(slimConfirm && !isReject) && (
             <div
               className="p-3.5 rounded-lg border bg-purple-950/60 border-purple-800/80 text-purple-200 flex flex-col gap-2"
               data-testid="mixed-task-warning"
@@ -588,6 +724,8 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
               disabled={
                 isSubmitting ||
                 isSubmitBlocked ||
+                (!isReject && !proofAttested) ||
+                baseBlocksAdvance ||
                 (needsPipelineConfirmation && !confirmUnfinishedPipeline) ||
                 (needsBackendConfirmation && !confirmMissingBackend)
               }

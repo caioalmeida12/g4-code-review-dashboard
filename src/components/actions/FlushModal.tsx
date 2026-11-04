@@ -13,6 +13,10 @@ import {
 import { detectCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
 import { mismatchToReturnReason } from '../../utils/mergePolicy';
+import { isProofAttestedInSession } from '../../utils/proofAttestationSession';
+import { areAllMrsDiffReviewedInSession } from '../../utils/diffReviewSession';
+import { canFlushAdvanceTask } from '../../utils/canFlushAdvanceTask';
+import { PROOF_ATTESTATION_REASON } from '../../utils/proofAttestation';
 import { Zap, X, Loader2, CheckCircle2, Play, Layers, Clock, ShieldAlert } from 'lucide-react';
 
 interface FlushModalProps {
@@ -118,10 +122,51 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
         }
 
         const crModel = detectCrModel(task.tags);
+        const mrIids = mrs
+          .map((mr) => Number(mr.iid))
+          .filter((iid) => Number.isFinite(iid));
+        const proofAttested = isProofAttestedInSession(task.id);
+        const allDiffsReviewed = areAllMrsDiffReviewedInSession(task.id, mrIids);
+
         if (crModel === 'new') {
           try {
-            const readiness = evaluateTaskMergeReadiness(task, mrs);
-            if (!readiness.baseOk || !readiness.synced) {
+            const readiness = evaluateTaskMergeReadiness(task, mrs, null, true);
+            const flushDecision = canFlushAdvanceTask({
+              proofAttested,
+              allDiffsReviewed,
+              mrCount: mrs.length,
+              baseOk: readiness.baseOk,
+              synced: readiness.synced,
+              model: 'new',
+              gateAllowed: readiness.gate.allowed,
+            });
+
+            if (flushDecision.action === 'skip') {
+              skippedCount++;
+              const checklistMsg =
+                flushDecision.reason === 'checklist_incomplete'
+                  ? !proofAttested
+                    ? `Modelo novo: ${PROOF_ATTESTATION_REASON}`
+                    : 'Modelo novo: diff não revisado em todas as MRs'
+                  : flushDecision.reason === 'gate_blocked'
+                    ? `Modelo novo: merge bloqueado — ${readiness.gate.reason}`
+                    : 'Modelo novo: ignorada';
+              newLogs.push({
+                taskId: task.id,
+                customId,
+                taskName: task.name,
+                type: 'skipped',
+                message: checklistMsg,
+                details:
+                  flushDecision.reason === 'checklist_incomplete'
+                    ? 'Abra a task, complete o checklist (prova + diff em todas as MRs) e rode o flush de novo.'
+                    : undefined,
+              });
+              setLogs([...newLogs]);
+              continue;
+            }
+
+            if (flushDecision.action === 'auto_return') {
               const reasonId =
                 mismatchToReturnReason(readiness.baseMismatch) ||
                 (!readiness.synced ? 'mr_not_synced' : 'other');
@@ -142,7 +187,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               continue;
             }
 
-            if (readiness.gate.allowed && readiness.primaryMr) {
+            if (readiness.primaryMr) {
               await mergeMRMutation.mutateAsync({
                 mrIid: readiness.primaryMr.iid,
                 projectPath: readiness.primaryMr.project_path,
@@ -150,6 +195,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                 taskTitle: task.name,
                 taskTags: task.tags,
                 taskId: task.id,
+                proofAttested: true,
               });
               advancedCount++;
               newLogs.push({
@@ -159,15 +205,6 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                 type: 'advanced',
                 message: 'Modelo novo: MR mergeada (cr-ok)',
                 details: `Squash=${readiness.squash}. Sem mover para QA.`,
-              });
-            } else {
-              skippedCount++;
-              newLogs.push({
-                taskId: task.id,
-                customId,
-                taskName: task.name,
-                type: 'skipped',
-                message: `Modelo novo: merge bloqueado — ${readiness.gate.reason}`,
               });
             }
           } catch (err: any) {
@@ -180,6 +217,33 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               message: `Modelo novo: erro isolado — ${err?.message || 'falha'}`,
             });
           }
+          setLogs([...newLogs]);
+          continue;
+        }
+
+        // Modelo antigo: checklist (prova + diff) antes de avançar
+        const oldFlushDecision = canFlushAdvanceTask({
+          proofAttested,
+          allDiffsReviewed,
+          mrCount: mrs.length,
+          baseOk: true,
+          synced: true,
+          model: 'old',
+          gateAllowed: true,
+        });
+        if (oldFlushDecision.action === 'skip') {
+          skippedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'skipped',
+            message: !proofAttested
+              ? `Modelo antigo: ${PROOF_ATTESTATION_REASON}`
+              : 'Modelo antigo: diff não revisado em todas as MRs',
+            details:
+              'Abra a task, complete o checklist (prova + diff em todas as MRs) e rode o flush de novo.',
+          });
           setLogs([...newLogs]);
           continue;
         }
@@ -397,6 +461,10 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                 Ao iniciar o Flush, o sistema irá iterar sobre as tarefas em Code Review respeitando os seguintes critérios:
               </p>
               <ul className="list-disc list-inside text-[11px] text-slate-400 space-y-1 font-sans">
+                <li>
+                  <strong className="text-sky-400 font-mono">Checklist</strong>: exige prova atestada na task e diff revisado em{' '}
+                  <em>todas</em> as MRs (complete no detalhe antes do lote).
+                </li>
                 <li>
                   <strong className="text-emerald-400 font-mono">Pipeline OK (success)</strong>: Aprova o MR no GitLab e move a tarefa para QA/Homologação.
                 </li>

@@ -72,4 +72,39 @@ describe('DevolverModal', () => {
       ),
     ).toBe(true);
   });
+
+  it('devolve com motivo missing_proof', async () => {
+    const user = userEvent.setup();
+    let commentText = '';
+    server.use(
+      http.post('*/api/clickup/tasks/:taskId/tags/:tag', () =>
+        HttpResponse.json({ success: true }),
+      ),
+      http.put('*/api/clickup/tasks/:taskId/status', () =>
+        HttpResponse.json({ success: true }),
+      ),
+      http.post('*/api/clickup/tasks/:taskId/comments', async ({ request }) => {
+        const body = (await request.json()) as { commentText?: string };
+        commentText = body.commentText || '';
+        return HttpResponse.json({ success: true });
+      }),
+    );
+
+    wrap(
+      <DevolverModal
+        isOpen
+        taskId="task-1"
+        initialReasonId="missing_proof"
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('devolver-reason-select')).toHaveValue('missing_proof');
+    await user.click(screen.getByTestId('confirm-devolver-btn'));
+
+    await waitFor(() => {
+      expect(commentText).toMatch(/prova de comportamento/i);
+    });
+  });
 });

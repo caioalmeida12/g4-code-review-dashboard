@@ -29,6 +29,7 @@ export const CodeReviewDashboard: React.FC = () => {
     taskCustomId?: string;
     mrIid?: number;
     withoutAdvancing?: boolean;
+    slimConfirm?: boolean;
   } | null>(null);
   const [devolverModal, setDevolverModal] = useState<{
     taskId: string;
@@ -47,9 +48,17 @@ export const CodeReviewDashboard: React.FC = () => {
     taskId: string,
     customId?: string,
     mrIid?: number,
-    withoutAdvancing?: boolean
+    withoutAdvancing?: boolean,
+    slimConfirm?: boolean,
   ) => {
-    setModalTask({ mode: 'approve', taskId, taskCustomId: customId, mrIid, withoutAdvancing });
+    setModalTask({
+      mode: 'approve',
+      taskId,
+      taskCustomId: customId,
+      mrIid,
+      withoutAdvancing,
+      slimConfirm,
+    });
   };
 
   const handleOpenCorrectionModal = (taskId: string, customId?: string, mrIid?: number) => {
@@ -123,6 +132,7 @@ export const CodeReviewDashboard: React.FC = () => {
           taskCustomId={modalTask.taskCustomId}
           mrIid={modalTask.mrIid}
           initialWithoutAdvancing={modalTask.withoutAdvancing}
+          slimConfirm={modalTask.slimConfirm}
           onClose={() => setModalTask(null)}
           onSuccess={() => handleRefresh()}
         />

@@ -24,7 +24,8 @@ function isBaseOkLocal(title: string, targetBranch: string): boolean {
   const match = title.match(HOMOLOG_TITLE_RE);
   const target = (targetBranch || '').trim();
   if (!match) {
-    return target !== 'pre-release';
+    // Feature/genérico no pai: só develop (main/master/mensal = migrar)
+    return target === 'develop';
   }
   const major = Number(match[1]);
   const minor = Number(match[2]);
@@ -102,6 +103,85 @@ export function buildMrEnrichmentFields(
   };
 }
 
+const PROOF_ATTESTATION_REASON = 'Prova de comportamento não atestada';
+
+/** Markdown leve → ops ClickUp (espelha src/utils/clickupCommentFormat.ts). */
+function markdownLiteToClickUpOpsLocal(
+  input: string,
+): Array<{ text: string; attributes: Record<string, unknown> }> {
+  const source = input || '';
+  const ops: Array<{ text: string; attributes: Record<string, unknown> }> = [];
+  const tokenRe = /(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`|\n)/g;
+  let last = 0;
+  const pushPlain = (text: string) => {
+    if (!text) return;
+    ops.push({ text, attributes: {} });
+  };
+  for (const match of source.matchAll(tokenRe)) {
+    const idx = match.index ?? 0;
+    if (idx > last) pushPlain(source.slice(last, idx));
+    const token = match[0];
+    if (token === '\n') {
+      ops.push({ text: '\n', attributes: {} });
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      ops.push({ text: token.slice(2, -2), attributes: { bold: true } });
+    } else if (token.startsWith('_') && token.endsWith('_') && token.length > 2) {
+      ops.push({ text: token.slice(1, -1), attributes: { italic: true } });
+    } else if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+      ops.push({ text: token.slice(1, -1), attributes: { code: true } });
+    } else {
+      pushPlain(token);
+    }
+    last = idx + token.length;
+  }
+  if (last < source.length) pushPlain(source.slice(last));
+  if (ops.length === 0) pushPlain(source || ' ');
+  return ops;
+}
+
+/** Preview enxuto de comentários ClickUp (espelha src/utils/clickupComments.ts). */
+function normalizeClickUpCommentsLocal(payload: unknown): Array<{
+  id: string;
+  text: string;
+  date: string | null;
+  user: string | null;
+}> {
+  const root = payload as { comments?: unknown } | unknown[] | null;
+  const list = Array.isArray(root)
+    ? root
+    : Array.isArray((root as { comments?: unknown })?.comments)
+      ? ((root as { comments: unknown[] }).comments)
+      : [];
+  const mapped: Array<{ id: string; text: string; date: string | null; user: string | null }> = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const c = raw as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof c.comment_text === 'string') parts.push(c.comment_text);
+    if (typeof c.text === 'string') parts.push(c.text);
+    if (Array.isArray(c.comment)) {
+      for (const item of c.comment) {
+        if (typeof item === 'string') parts.push(item);
+        else if (item && typeof item === 'object' && (item as { text?: string }).text) {
+          parts.push((item as { text: string }).text);
+        }
+      }
+    }
+    let text = parts.join('\n').trim();
+    if (!text) continue;
+    if (text.length > 400) text = `${text.slice(0, 399)}…`;
+    const userObj = c.user as { username?: string; email?: string } | undefined;
+    mapped.push({
+      id: String(c.id ?? mapped.length),
+      text,
+      date: typeof c.date === 'string' ? c.date : null,
+      user: userObj?.username || userObj?.email || null,
+    });
+    if (mapped.length >= 15) break;
+  }
+  return mapped;
+}
+
 export interface MergeGateServerInput {
   taskTags?: Array<string | { name?: string }>;
   taskTitle?: string;
@@ -110,6 +190,8 @@ export interface MergeGateServerInput {
   pipelineStatus?: string;
   synced?: boolean;
   discussionsResolved?: boolean;
+  /** Ausente ou false bloqueia merge (atestado humano da prova na task). */
+  proofAttested?: boolean;
 }
 
 export function validateNewModelMergeGates(input: MergeGateServerInput): {
@@ -132,6 +214,9 @@ export function validateNewModelMergeGates(input: MergeGateServerInput): {
   }
   if (input.taskTitle && !isBaseOkLocal(input.taskTitle, input.targetBranch || '')) {
     return { ok: false, error: 'Base do MR incorreta para a task', squash };
+  }
+  if (input.proofAttested !== true) {
+    return { ok: false, error: PROOF_ATTESTATION_REASON, squash };
   }
   return { ok: true, squash };
 }
@@ -187,7 +272,19 @@ const GITLAB_BASE_URL = process.env.GITLAB_BASE_URL || env.GITLAB_BASE_URL || pr
 const DEFAULT_PROJECT_PATH = process.env.DEFAULT_PROJECT_PATH || env.DEFAULT_PROJECT_PATH || '';
 
 export const FRONTEND_REPO_PATTERN = /[a-zA-Z0-9_-]+-front-end/i;
-export const FRONTEND_MR_PATTERN = /(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+|gitlab|git)(?::\d+)?\/(?:.+?\/)?([a-zA-Z0-9_-]+)\/(?:-\/)?merge_requests\/(\d+)/gi;
+/** Não atravessa espaços — evita colar pipeline URL + " MR: " + merge_requests na mesma linha. */
+export const FRONTEND_MR_PATTERN =
+  /(?:https?:\/\/)?(?:[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+|gitlab|git)(?::\d+)?\/(?:[^\s?#]+?\/)?([a-zA-Z0-9_-]+)\/(?:-\/)?merge_requests\/(\d+)/gi;
+
+export function normalizeGitlabScanText(text: string): string {
+  return text.replace(/\\\/|\\u002f/gi, '/').replace(/%20/gi, ' ');
+}
+
+/** Remove lixo tipo `/-/pipelines/...` ou espaços colados no project path. */
+export function sanitizeGitlabProjectPath(projectPath: string): string {
+  const cleaned = (projectPath || '').split(/\s+/)[0] || '';
+  return cleaned.split('/-/')[0] || cleaned;
+}
 
 export function isFrontendRepo(repoName: string): boolean {
   if (!repoName) return false;
@@ -202,17 +299,22 @@ export function parseProjectAndIid(url: string | any): { projectPath: string; re
   const groupPrefix = defaultGroup ? `${defaultGroup}/` : '';
 
   if (typeof url === 'object' && url.id && (url.repo || url.projectPath)) {
-    const projectPath = url.projectPath || (url.repo?.includes('/') ? url.repo : `${groupPrefix}${url.repo}`);
+    const rawPath = url.projectPath || (url.repo?.includes('/') ? url.repo : `${groupPrefix}${url.repo}`);
+    const projectPath = sanitizeGitlabProjectPath(rawPath);
     const repo = url.repo || projectPath.split('/').pop() || '';
     return { projectPath, repo, mrIid: String(url.id) };
   }
 
-  const str = String(url);
-  const match = str.match(/(?:[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+|gitlab|git)(?::\d+)?\/(.+?\/([^\/]+))\/(?:-\/)?merge_requests\/(\d+)/i);
+  const str = normalizeGitlabScanText(String(url));
+  const match = str.match(
+    /(?:[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+|gitlab|git)(?::\d+)?\/([^\s?#]+?\/([^/]+))\/(?:-\/)?merge_requests\/(\d+)/i,
+  );
   if (match) {
+    const projectPath = sanitizeGitlabProjectPath(match[1]);
+    const repo = projectPath.split('/').pop() || match[2];
     return {
-      projectPath: match[1],
-      repo: match[2],
+      projectPath,
+      repo,
       mrIid: match[3],
     };
   }
@@ -222,7 +324,7 @@ export function parseProjectAndIid(url: string | any): { projectPath: string; re
     const repo = fallback[1];
     const projectPath = repo.includes('/') ? repo : `${groupPrefix}${repo}`;
     return {
-      projectPath,
+      projectPath: sanitizeGitlabProjectPath(projectPath),
       repo: repo.split('/').pop() || repo,
       mrIid: fallback[2],
     };
@@ -266,9 +368,35 @@ export interface TaskScanAnalysis {
   mrs: any[];
 }
 
+/**
+ * Inclusão na listagem CR. Tasks sem MR de front (e sem includeBackend) são só excluídas —
+ * nunca auto-tagam cr-front-end-ok no GET (isso estourava rate limit do ClickUp).
+ */
+export function shouldIncludeTaskInCrList(
+  analysis: Pick<TaskScanAnalysis, 'hasFrontendMR'>,
+  includeBackend: boolean,
+): boolean {
+  return Boolean(analysis.hasFrontendMR || includeBackend);
+}
+
+export type ClickUpListFailureResolution =
+  | { type: 'error'; status: number; message: string };
+
+export function resolveClickUpTasksListFailure(err: unknown): ClickUpListFailureResolution {
+  const message = err instanceof Error ? err.message : String(err || 'Falha ao buscar tarefas no ClickUp');
+  const isRateLimited = /ClickUp Error \(429\)|Too Many Requests|429/i.test(message);
+  return {
+    type: 'error',
+    status: isRateLimited ? 429 : 502,
+    message: isRateLimited
+      ? 'ClickUp rate limit (429). Tente novamente em instantes.'
+      : message,
+  };
+}
+
 export function scanTaskText(text: string, analysis: { touchesFrontend: boolean; touchesBackend: boolean; mrs: any[] }): void {
   if (!text) return;
-  const cleanText = text.replace(/\\\/|\\u002f/gi, '/');
+  const cleanText = normalizeGitlabScanText(text);
 
   if (FRONTEND_REPO_PATTERN.test(cleanText)) {
     analysis.touchesFrontend = true;
@@ -725,25 +853,24 @@ export function crDevServerPlugin(): PluginOption {
             let clickupData: any = {};
             try {
               clickupData = await clickupRequest(clickupPath, 'GET', null, 6000);
-            } catch (_) {
-              clickupData = { tasks: [] };
+            } catch (err) {
+              const resolution = resolveClickUpTasksListFailure(err);
+              res.statusCode = resolution.status;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ error: resolution.message, tasks: [] }));
             }
             const rawTasks = clickupData.tasks || [];
 
-            const taskScanResults = await mapConcurrently(rawTasks, 15, async (t: any) => {
+            // Concorrência baixa nos comments do ClickUp — 15 em paralelo estourava 429
+            const taskScanResults = await mapConcurrently(rawTasks, 4, async (t: any) => {
               const analysis = await scanTask(t);
               return { task: t, analysis };
             });
 
-            const processedTasks = await mapConcurrently(taskScanResults, 10, async (item) => {
+            const processedTasks = await mapConcurrently(taskScanResults, 6, async (item) => {
               const { task: t, analysis } = item;
-              const shouldInclude = analysis.hasFrontendMR || includeBackend;
 
-              if (!shouldInclude) {
-                // Rule 1: tarefas que nao contem MR de front-end nao devem ser listadas quando includeBackend = false
-                if (!analysis.hasFrontEndOk) {
-                  clickupRequest(`/task/${t.id}/tag/${encodeURIComponent('cr-front-end-ok')}`, 'POST', null, 5000).catch(() => null);
-                }
+              if (!shouldIncludeTaskInCrList(analysis, includeBackend)) {
                 return null;
               }
 
@@ -1242,6 +1369,7 @@ export function crDevServerPlugin(): PluginOption {
               pipelineStatus,
               synced: enrichment.synced,
               discussionsResolved: enrichment.discussions_resolved,
+              proofAttested: bodyData.proofAttested === true,
             });
 
             if (!gate.ok) {
@@ -1263,6 +1391,23 @@ export function crDevServerPlugin(): PluginOption {
                 },
                 15000,
               );
+
+              const auditTaskId =
+                typeof bodyData.taskId === 'string' ? bodyData.taskId : '';
+              if (auditTaskId) {
+                await clickupRequest(
+                  `/task/${auditTaskId}/comment`,
+                  'POST',
+                  {
+                    comment: markdownLiteToClickUpOpsLocal(
+                      '**CR — Prova de comportamento atestada.**',
+                    ),
+                    notify_all: false,
+                  },
+                  5000,
+                ).catch(() => null);
+              }
+
               res.setHeader('Content-Type', 'application/json');
               return res.end(
                 JSON.stringify({
@@ -1370,6 +1515,27 @@ export function crDevServerPlugin(): PluginOption {
             }
           }
 
+          // 6.4. ClickUp Task List Comments (preview de prova)
+          if (req.method === 'GET' && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/comments$/)) {
+            const taskId = pathname.split('/')[4];
+            try {
+              const clickupRes = await clickupRequest(`/task/${taskId}/comment`, 'GET', null, 5000);
+              const comments = normalizeClickUpCommentsLocal(clickupRes);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify(comments));
+            } catch (err: any) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(
+                JSON.stringify({
+                  success: false,
+                  error: err?.message || 'Falha ao listar comentários do ClickUp',
+                  taskId,
+                }),
+              );
+            }
+          }
+
           // 6.5. ClickUp Task Post Comment Endpoint
           if (req.method === 'POST' && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/comments$/)) {
             const taskId = pathname.split('/')[4];
@@ -1381,7 +1547,15 @@ export function crDevServerPlugin(): PluginOption {
             } catch (_) {}
             const commentText = bodyData.commentText || bodyData.comment_text || 'Corrigir pipeline front-end';
             try {
-              const clickupRes = await clickupRequest(`/task/${taskId}/comment`, 'POST', { comment_text: commentText, notify_all: true }, 5000);
+              // comment_text não renderiza markdown; usar ops ricos (bold/italic/code).
+              // Espelha src/utils/clickupCommentFormat.ts (plugin Vite autocontido).
+              const ops = markdownLiteToClickUpOpsLocal(String(commentText));
+              const clickupRes = await clickupRequest(
+                `/task/${taskId}/comment`,
+                'POST',
+                { comment: ops, notify_all: true },
+                5000,
+              );
               res.setHeader('Content-Type', 'application/json');
               return res.end(JSON.stringify({ success: true, taskId, commentText, details: clickupRes }));
             } catch (err: any) {

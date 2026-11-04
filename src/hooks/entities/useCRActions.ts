@@ -42,6 +42,7 @@ export interface MergeMRParams {
   taskTitle?: string;
   taskTags?: Array<string | { name?: string }>;
   taskId?: string;
+  proofAttested?: boolean;
 }
 
 export function useMergeMR() {
@@ -56,6 +57,7 @@ export function useMergeMR() {
       taskTitle,
       taskTags,
       taskId,
+      proofAttested,
     }: MergeMRParams) => {
       const res = await fetch(`/api/gitlab/mrs/${mrIid}/merge`, {
         method: "POST",
@@ -65,6 +67,8 @@ export function useMergeMR() {
           squash,
           taskTitle,
           taskTags,
+          taskId,
+          proofAttested: proofAttested === true,
         }),
       });
       const data = await res.json().catch(() => ({}));

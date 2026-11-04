@@ -1,5 +1,9 @@
 import type { CrModel } from './crModel';
 import type { BaseMismatchReason } from './baseClassification';
+import {
+  PROOF_ATTESTATION_REASON,
+  requireProofAttested,
+} from './proofAttestation';
 
 export const PROTECTED_BRANCHES = [
   'main',
@@ -13,8 +17,10 @@ export const PROTECTED_BRANCHES = [
 export type ReturnReasonId =
   | 'homolog_wrong_base'
   | 'feature_on_pre_release'
+  | 'feature_wrong_base'
   | 'frozen_on_pre_release'
   | 'mr_not_synced'
+  | 'missing_proof'
   | 'other';
 
 export interface ReturnReason {
@@ -32,12 +38,20 @@ export const RETURN_REASONS: ReturnReason[] = [
     label: 'Base errada (feature em pre-release)',
   },
   {
+    id: 'feature_wrong_base',
+    label: 'Base errada (feature fora de develop — migrar main/master)',
+  },
+  {
     id: 'frozen_on_pre_release',
     label: 'Homolog<26.9 em pre-release (congelado)',
   },
   {
     id: 'mr_not_synced',
     label: 'MR não sincronizada à base',
+  },
+  {
+    id: 'missing_proof',
+    label: 'Sem prova de comportamento na task',
   },
   {
     id: 'other',
@@ -69,6 +83,8 @@ export interface MergeGateInput {
   pipelineOk: boolean;
   synced: boolean;
   baseOk: boolean;
+  /** Ausente ou false bloqueia merge (atestado humano da prova na task). */
+  proofAttested?: boolean;
 }
 
 export interface MergeGateResult {
@@ -92,6 +108,10 @@ export function canMergeNewModel(input: MergeGateInput): MergeGateResult {
   if (!input.baseOk) {
     return { allowed: false, reason: 'Base do MR incorreta para a task' };
   }
+  const proof = requireProofAttested(input.proofAttested);
+  if (!proof.ok) {
+    return { allowed: false, reason: proof.reason || PROOF_ATTESTATION_REASON };
+  }
   return { allowed: true, reason: null };
 }
 
@@ -100,7 +120,7 @@ export function mismatchToReturnReason(
 ): ReturnReasonId | null {
   if (!mismatch) return null;
   if (mismatch === 'frozen_invalid') return 'frozen_on_pre_release';
-  return mismatch;
+  return mismatch as ReturnReasonId;
 }
 
 export function buildReturnComment(
@@ -129,6 +149,12 @@ export function buildReturnComment(
       'Feature/genérico deve mirar `develop`, não `pre-release`.',
     );
   }
+  if (reasonId === 'feature_wrong_base') {
+    lines.push(
+      '',
+      'Feature/genérico no flex-platform deve mirar `develop`. Migre MRs em `main`/`master` (ou mensais) para `develop` — legado mensal é só `junho-26` e anteriores em repo separado.',
+    );
+  }
   if (reasonId === 'frozen_on_pre_release') {
     lines.push(
       '',
@@ -137,6 +163,12 @@ export function buildReturnComment(
   }
   if (reasonId === 'mr_not_synced') {
     lines.push('', 'Sincronize o MR com a base-alvo antes de pedir novo review.');
+  }
+  if (reasonId === 'missing_proof') {
+    lines.push(
+      '',
+      'Publique a prova de comportamento na task ClickUp (testes, vídeo, print, log antes→depois, etc.) e peça novo review.',
+    );
   }
   lines.push('', '_Migração/correção de base é responsabilidade do dev dono da task._');
   return lines.join('\n');

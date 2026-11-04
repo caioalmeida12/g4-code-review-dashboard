@@ -9,6 +9,8 @@ import {
   buildMrEnrichmentFields,
   countUnresolvedDiscussions,
   validateNewModelMergeGates,
+  shouldIncludeTaskInCrList,
+  resolveClickUpTasksListFailure,
 } from '../crDevServerPlugin';
 
 describe('crDevServerPlugin - MR and Comment Detection', () => {
@@ -72,6 +74,33 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
       expect(analysis.mrs).toHaveLength(2);
       expect(analysis.mrs.map((m) => m.id)).toEqual(['101', '102']);
     });
+
+    it('keeps only the MR URL when a pipeline link and MR: share the same line', () => {
+      const analysis = { touchesFrontend: false, touchesBackend: false, mrs: [] as any[] };
+      const text =
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/pipelines/17402 MR: https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444';
+      scanTaskText(text, analysis);
+
+      expect(analysis.mrs).toHaveLength(1);
+      expect(analysis.mrs[0]).toEqual({
+        id: '444',
+        repo: 'flex-portal-migrations',
+        url: 'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444',
+      });
+    });
+
+    it('keeps only the MR URL when the space between pipeline and MR is encoded as %20', () => {
+      const analysis = { touchesFrontend: false, touchesBackend: false, mrs: [] as any[] };
+      const text =
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/pipelines/17402%20MR:%20https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444';
+      scanTaskText(text, analysis);
+
+      expect(analysis.mrs).toHaveLength(1);
+      expect(analysis.mrs[0].id).toBe('444');
+      expect(analysis.mrs[0].url).toBe(
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444',
+      );
+    });
   });
 
   describe('parseProjectAndIid', () => {
@@ -97,6 +126,17 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         projectPath: 'desenvolvimento/flex-case-front-end',
         repo: 'flex-case-front-end',
         mrIid: '99',
+      });
+    });
+
+    it('extracts the MR from a concatenated pipeline + MR URL', () => {
+      const parsed = parseProjectAndIid(
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/pipelines/17402%20MR:%20https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444',
+      );
+      expect(parsed).toEqual({
+        projectPath: 'desenvolvimento/flex-portal-migrations',
+        repo: 'flex-portal-migrations',
+        mrIid: '444',
       });
     });
   });
@@ -253,6 +293,20 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
     });
   });
 
+  describe('listagem CR / rate limit', () => {
+    it('exclui task sem MR front sem auto-tag (só filtro)', () => {
+      expect(shouldIncludeTaskInCrList({ hasFrontendMR: false }, false)).toBe(false);
+      expect(shouldIncludeTaskInCrList({ hasFrontendMR: false }, true)).toBe(true);
+      expect(shouldIncludeTaskInCrList({ hasFrontendMR: true }, false)).toBe(true);
+    });
+
+    it('propaga 429 em vez de lista vazia silenciosa', () => {
+      const resolution = resolveClickUpTasksListFailure(new Error('ClickUp Error (429): Rate limit'));
+      expect(resolution.status).toBe(429);
+      expect(resolution.message).toMatch(/rate limit/i);
+    });
+  });
+
   describe('merge enrichment / gates (modelo novo)', () => {
     it('conta discussions não resolvidas', () => {
       expect(countUnresolvedDiscussions([])).toBe(0);
@@ -289,6 +343,7 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         pipelineStatus: 'success',
         synced: true,
         discussionsResolved: true,
+        proofAttested: true,
       });
       expect(ok.ok).toBe(true);
       expect(ok.squash).toBe(true);
@@ -301,6 +356,7 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         pipelineStatus: 'success',
         synced: true,
         discussionsResolved: true,
+        proofAttested: true,
       });
       expect(blocked.ok).toBe(false);
 
@@ -312,8 +368,21 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         pipelineStatus: 'success',
         synced: true,
         discussionsResolved: true,
+        proofAttested: true,
       });
       expect(wrongBase.ok).toBe(false);
+
+      const noProof = validateNewModelMergeGates({
+        taskTags: [],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x-pre-release',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+      });
+      expect(noProof.ok).toBe(false);
+      expect(noProof.error).toMatch(/prova de comportamento não atestada/i);
     });
   });
 });

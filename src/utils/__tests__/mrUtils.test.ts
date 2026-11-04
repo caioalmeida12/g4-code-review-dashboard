@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { getMRProjectName, isFrontendMR } from '../mrUtils';
+import {
+  getMRProjectName,
+  isFrontendMR,
+  getNextMrIid,
+  areAllDiffFilesViewed,
+} from '../mrUtils';
 
 describe('mrUtils', () => {
   describe('getMRProjectName', () => {
@@ -35,6 +40,22 @@ describe('mrUtils', () => {
       expect(isFrontendMR({ project_path: 'desenvolvimento/flex-api' })).toBe(false);
       expect(isFrontendMR({ project_path: 'desenvolvimento/mikrotik-service' })).toBe(false);
       expect(isFrontendMR({ web_url: 'https://git.g4flex.com.br/desenvolvimento/ami-service/-/merge_requests/10' })).toBe(false);
+    });
+  });
+
+  describe('getNextMrIid / areAllDiffFilesViewed', () => {
+    it('retorna o próximo iid e null no último', () => {
+      const mrs = [{ iid: 444 }, { iid: 3884 }, { iid: 93 }];
+      expect(getNextMrIid(mrs, 444)).toBe(3884);
+      expect(getNextMrIid(mrs, 3884)).toBe(93);
+      expect(getNextMrIid(mrs, 93)).toBeNull();
+      expect(getNextMrIid(mrs, 999)).toBeNull();
+    });
+
+    it('considera todos vistos só quando a lista não está vazia e todos os paths estão no set', () => {
+      expect(areAllDiffFilesViewed([], new Set(['a']))).toBe(false);
+      expect(areAllDiffFilesViewed(['a.js', 'b.js'], new Set(['a.js']))).toBe(false);
+      expect(areAllDiffFilesViewed(['a.js', 'b.js'], new Set(['a.js', 'b.js']))).toBe(true);
     });
   });
 });

@@ -21,6 +21,7 @@ export function evaluateTaskMergeReadiness(
   task: Pick<ClickUpTask, 'name' | 'tags'>,
   mrs: GitLabMR[],
   preferredMrIid?: number | null,
+  proofAttested?: boolean,
 ): TaskMergeReadiness {
   const model = detectCrModel(task.tags);
   const primaryMr =
@@ -71,6 +72,7 @@ export function evaluateTaskMergeReadiness(
     pipelineOk,
     synced,
     baseOk,
+    proofAttested,
   });
 
   return {

@@ -24,14 +24,25 @@ function makeMr(overrides: Partial<GitLabMR> = {}): GitLabMR {
 }
 
 describe('evaluateTaskMergeReadiness', () => {
-  it('habilita merge no modelo novo com gates ok', () => {
+  it('habilita merge no modelo novo com gates ok e prova atestada', () => {
     const result = evaluateTaskMergeReadiness(
       { name: '[Homologação em Massa 26.9] fix', tags: [] },
       [makeMr()],
+      null,
+      true,
     );
     expect(result.model).toBe('new');
     expect(result.gate.allowed).toBe(true);
     expect(result.squash).toBe(true);
+  });
+
+  it('bloqueia sem atestado de prova mesmo com demais gates ok', () => {
+    expect(
+      evaluateTaskMergeReadiness(
+        { name: '[Homologação em Massa 26.9] fix', tags: [] },
+        [makeMr()],
+      ).gate.allowed,
+    ).toBe(false);
   });
 
   it('bloqueia legado e base errada', () => {
@@ -39,6 +50,8 @@ describe('evaluateTaskMergeReadiness', () => {
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [{ name: 'cr-front-end-ok', tag_fg: '', tag_bg: '' }] },
         [makeMr()],
+        null,
+        true,
       ).gate.allowed,
     ).toBe(false);
 
@@ -46,6 +59,8 @@ describe('evaluateTaskMergeReadiness', () => {
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [] },
         [makeMr({ target_branch: 'develop' })],
+        null,
+        true,
       ).gate.allowed,
     ).toBe(false);
   });
@@ -55,6 +70,8 @@ describe('evaluateTaskMergeReadiness', () => {
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [] },
         [makeMr({ synced: false, detailed_merge_status: 'need_rebase' })],
+        null,
+        true,
       ).gate.allowed,
     ).toBe(false);
   });

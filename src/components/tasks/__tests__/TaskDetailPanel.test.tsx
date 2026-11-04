@@ -70,7 +70,7 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     expect(screen.getByText('src/services/socket.js')).toBeInTheDocument();
   });
 
-  it('modelo novo: exibe Merge e Devolver (sem merge unificado legado)', async () => {
+  it('modelo novo: checklist com CTA Merge (sem botões legados de aprovar)', async () => {
     const onDevolver = vi.fn();
     const onToggle = vi.fn();
 
@@ -85,14 +85,25 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('merge-mr-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('devolver-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('review-checklist')).toBeInTheDocument();
+      expect(screen.getByTestId('checklist-primary-cta')).toBeInTheDocument();
       expect(screen.queryByTestId('approve-and-move-btn')).not.toBeInTheDocument();
       expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
     });
+
+    expect(screen.getByTestId('checklist-primary-cta')).toBeDisabled();
+    expect(screen.getByTestId('checklist-primary-cta')).toHaveTextContent(/merge/i);
+
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByTestId('checklist-proof-attested'));
+    fireEvent.click(screen.getByTestId('checklist-diff-reviewed'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-primary-cta')).not.toBeDisabled();
+    });
   });
 
-  it('modelo antigo: exibe Aprovar e Enviar para Correção sem Merge unificado', async () => {
+  it('modelo antigo: checklist com CTA Aprovar; Outras opções inclui sem avançar', async () => {
     const onApprove = vi.fn();
     const onCorrection = vi.fn();
     const onToggle = vi.fn();
@@ -109,15 +120,21 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('approve-and-move-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('approve-without-advancing-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('send-to-correction-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('review-checklist')).toBeInTheDocument();
+      expect(screen.getByTestId('checklist-primary-cta')).toBeInTheDocument();
       expect(screen.queryByTestId('merge-mr-btn')).not.toBeInTheDocument();
     });
 
     const { fireEvent } = await import('@testing-library/react');
-    fireEvent.click(screen.getByTestId('approve-without-advancing-btn'));
-    expect(onApprove).toHaveBeenCalledWith('task-legacy-fe', 'LEG001', 101, true);
+    fireEvent.click(screen.getByTestId('checklist-other-options-toggle'));
+    fireEvent.click(screen.getByTestId('checklist-other-approve_without_advancing'));
+    expect(onApprove).toHaveBeenCalledWith(
+      'task-legacy-fe',
+      'LEG001',
+      101,
+      true,
+      false,
+    );
   });
 
   it('deve alternar para a aba da Pipeline e renderizar o PipelineViewer ao clicar em tab-pipeline', async () => {
