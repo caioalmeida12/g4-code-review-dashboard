@@ -54,9 +54,15 @@ function isProtectedLocal(branch: string): boolean {
   return PROTECTED_BRANCHES.includes((branch || '').trim().toLowerCase());
 }
 
+/**
+ * Squash se source for feature/bugfix (não-protected).
+ * Sem squash se source for protected (inclui protected→protected).
+ */
 function shouldSquashLocal(source: string, target: string): boolean {
-  if (isProtectedLocal(source)) return false;
-  if (isProtectedLocal(source) && isProtectedLocal(target)) return false;
+  const sourceProtected = isProtectedLocal(source);
+  const targetProtected = isProtectedLocal(target);
+  if (sourceProtected && targetProtected) return false;
+  if (sourceProtected) return false;
   return true;
 }
 
@@ -1404,8 +1410,12 @@ export function crDevServerPlugin(): PluginOption {
               return res.end(JSON.stringify({ success: false, error: gate.error, mrIid: Number(mrIid) }));
             }
 
-            const squash =
-              typeof bodyData.squash === 'boolean' ? bodyData.squash : gate.squash;
+            // Squash sempre pela política de branches (feature→protected = sim;
+            // protected→protected = não). Não confiar no body do client.
+            const squash = shouldSquashLocal(
+              mrDetails?.source_branch || bodyData.sourceBranch || '',
+              mrDetails?.target_branch || bodyData.targetBranch || '',
+            );
 
             try {
               const gitlabRes = await gitlabRequest(

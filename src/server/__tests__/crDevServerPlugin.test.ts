@@ -417,5 +417,35 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
       expect(noProof.ok).toBe(false);
       expect(noProof.error).toMatch(/prova de comportamento não atestada/i);
     });
+
+    it('squash em feature→protected e sem squash entre protected', () => {
+      expect(
+        validateNewModelMergeGates({
+          taskTags: [],
+          taskTitle: 'feat: x',
+          targetBranch: 'develop',
+          sourceBranch: 'feat/x-develop',
+          pipelineStatus: 'success',
+          synced: true,
+          discussionsResolved: true,
+          proofAttested: true,
+          projectPath: 'desenvolvimento/flex-platform',
+        }).squash,
+      ).toBe(true);
+
+      expect(
+        validateNewModelMergeGates({
+          taskTags: [],
+          taskTitle: 'feat: x',
+          targetBranch: 'develop',
+          sourceBranch: 'pre-release',
+          pipelineStatus: 'success',
+          synced: true,
+          discussionsResolved: true,
+          proofAttested: true,
+          projectPath: 'desenvolvimento/flex-platform',
+        }).squash,
+      ).toBe(false);
+    });
   });
 });

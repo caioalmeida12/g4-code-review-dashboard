@@ -445,7 +445,14 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   <li>
                     {targetIsFlexPlatform ? 'Mergear' : 'Aprovar'} MR #
                     {effectiveMrIid} no GitLab
-                    {targetIsFlexPlatform ? ' (flex-platform)' : ''}
+                    {targetIsFlexPlatform
+                      ? shouldSquash(
+                          targetMr?.source_branch || '',
+                          targetMr?.target_branch || '',
+                        )
+                        ? ' (flex-platform, com squash)'
+                        : ' (flex-platform, sem squash — protected)'
+                      : ''}
                   </li>
                 ) : (
                   <li>Sem aprovar/mergear no GitLab</li>
@@ -513,7 +520,14 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   <span>
                     {targetIsFlexPlatform ? 'Mergear' : 'Aprovar'} MR #{mrIid} no
                     GitLab
-                    {targetIsFlexPlatform ? ' (flex-platform)' : ''}
+                    {targetIsFlexPlatform
+                      ? shouldSquash(
+                          targetMr?.source_branch || '',
+                          targetMr?.target_branch || '',
+                        )
+                        ? ' (com squash)'
+                        : ' (sem squash — protected)'
+                      : ''}
                   </span>
                 </div>
               </label>
