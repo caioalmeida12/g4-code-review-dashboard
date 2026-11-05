@@ -489,6 +489,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 taskId={selectedTask.id}
                 targetBranch={selectedMr?.target_branch}
                 mrTitle={selectedMr?.title}
+                onDiffFullyViewedChange={handleDiffReviewedChange}
                 onAllFilesViewed={() => {
                   const nextMrIid = getNextMrIid(taskMrs, numericMrIid);
                   if (nextMrIid !== null) {

@@ -132,14 +132,22 @@ describe('MRDiffViewer Component (Slice 3)', () => {
     });
   });
 
-  it('deve chamar onAllFilesViewed ao marcar o último arquivo como visto', async () => {
+  it('deve chamar onAllFilesViewed e onDiffFullyViewedChange(true) ao marcar o último arquivo como visto', async () => {
     const user = userEvent.setup();
     const onAllFilesViewed = vi.fn();
+    const onDiffFullyViewedChange = vi.fn();
     const Wrapper = createTestWrapper();
 
-    render(<MRDiffViewer mrIid={101} onAllFilesViewed={onAllFilesViewed} />, {
-      wrapper: Wrapper,
-    });
+    render(
+      <MRDiffViewer
+        mrIid={101}
+        onAllFilesViewed={onAllFilesViewed}
+        onDiffFullyViewedChange={onDiffFullyViewedChange}
+      />,
+      {
+        wrapper: Wrapper,
+      },
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId('mr-diff-viewer')).toBeInTheDocument();
@@ -148,7 +156,35 @@ describe('MRDiffViewer Component (Slice 3)', () => {
     await user.click(screen.getByTestId('toggle-current-file-viewed-btn'));
 
     await waitFor(() => {
+      expect(onDiffFullyViewedChange).toHaveBeenCalledWith(true);
       expect(onAllFilesViewed).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('deve chamar onDiffFullyViewedChange(false) ao desmarcar um arquivo já visto', async () => {
+    const user = userEvent.setup();
+    const onDiffFullyViewedChange = vi.fn();
+    const Wrapper = createTestWrapper();
+
+    render(
+      <MRDiffViewer mrIid={101} onDiffFullyViewedChange={onDiffFullyViewedChange} />,
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mr-diff-viewer')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId('toggle-current-file-viewed-btn'));
+    await waitFor(() => {
+      expect(onDiffFullyViewedChange).toHaveBeenCalledWith(true);
+    });
+
+    onDiffFullyViewedChange.mockClear();
+    await user.click(screen.getByTestId('toggle-current-file-viewed-btn'));
+
+    await waitFor(() => {
+      expect(onDiffFullyViewedChange).toHaveBeenCalledWith(false);
     });
   });
 

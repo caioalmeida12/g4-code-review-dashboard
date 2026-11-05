@@ -42,7 +42,9 @@ interface MRDiffViewerProps {
   taskId?: string;
   targetBranch?: string;
   mrTitle?: string;
-  /** Chamado quando todos os arquivos do MR forem marcados como vistos. */
+  /** Chamado quando o estado "todos os arquivos vistos" muda (inclui carga inicial e desmarcar). */
+  onDiffFullyViewedChange?: (fullyViewed: boolean) => void;
+  /** Chamado só quando o usuário acaba de marcar o último arquivo (ex.: ir ao próximo MR). */
   onAllFilesViewed?: () => void;
 }
 
@@ -388,6 +390,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
   taskId,
   targetBranch,
   mrTitle,
+  onDiffFullyViewedChange,
   onAllFilesViewed,
 }) => {
   const { diffs, isLoading, isError } = useMRDiffs(mrIid, projectPath);
@@ -421,6 +424,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
   >([]);
 
   const prevMrIidRef = useRef<number>(mrIid);
+  const prevFullyViewedRef = useRef<boolean | null>(null);
 
   // Reseta seleção de arquivo e comentários ativos quando o MR visualizado muda
   useEffect(() => {
@@ -431,6 +435,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
       setFilterQuery('');
       setCollapsedFolders(new Set());
       prevMrIidRef.current = mrIid;
+      prevFullyViewedRef.current = null;
     }
   }, [mrIid]);
 
@@ -442,6 +447,18 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
   }, [diffs, selectedFile]);
 
   const viewedFilesSet = useMemo(() => new Set(viewedFiles), [viewedFiles]);
+
+  // Sincroniza checkbox "Diff revisado" com progresso de arquivos vistos
+  useEffect(() => {
+    if (diffs.length === 0) return;
+    const fullyViewed = areAllDiffFilesViewed(
+      diffs.map((d) => d.new_path),
+      viewedFilesSet,
+    );
+    if (prevFullyViewedRef.current === fullyViewed) return;
+    prevFullyViewedRef.current = fullyViewed;
+    onDiffFullyViewedChange?.(fullyViewed);
+  }, [diffs, viewedFilesSet, onDiffFullyViewedChange]);
 
   // Tree nodes memoized
   const fileTree = useMemo(() => buildFileTree(diffs), [diffs]);
@@ -502,14 +519,20 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
       projectPath,
     });
 
-    if (!viewed) return;
-
     const nextViewed = new Set(viewedFilesSet);
-    nextViewed.add(filePath);
+    if (viewed) nextViewed.add(filePath);
+    else nextViewed.delete(filePath);
+
     const allViewed = areAllDiffFilesViewed(
       diffs.map((d) => d.new_path),
       nextViewed,
     );
+    if (prevFullyViewedRef.current !== allViewed) {
+      prevFullyViewedRef.current = allViewed;
+      onDiffFullyViewedChange?.(allViewed);
+    }
+
+    if (!viewed) return;
 
     if (allViewed && onAllFilesViewed) {
       onAllFilesViewed();

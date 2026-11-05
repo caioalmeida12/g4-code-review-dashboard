@@ -10,7 +10,7 @@ Fluxo principal no detalhe da tarefa (modelos antigo e novo na mesma casca):
 
 1. **Base do MR** — sistema
 2. **Prova de comportamento** — humano; **uma vez por task** (persiste ao trocar de MR). Comentários do ClickUp aparecem **inline** com um toggle nativo **Vi a prova / Não encontrei** (sem checkboxes separados); o CR não detecta prova automaticamente.
-3. **Diff revisado** — humano; **por MR** (zera ao trocar de MR)
+3. **Diff revisado** — humano; **por MR** (zera ao trocar de MR). Marcar todos os arquivos do diff como vistos **marca o checkbox automaticamente** (desmarcar um arquivo desmarca)
 4. **Pipeline / discussões** — sistema (bloqueante no modelo novo; informa intenção no antigo)
 
 Bloqueio absoluto (ex.: base errada) faz **short-circuit**: passos seguintes inacessíveis; CTA primário = devolução daquele motivo.

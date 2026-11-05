@@ -1,9 +1,12 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
 import { TaskDetailPanel } from '../TaskDetailPanel';
+import { clearMockViewedFilesStore } from '../../../api/mocks/handlers';
+import { clearDiffReviewSession } from '../../../utils/diffReviewSession';
 
 const createTestWrapper = (initialParams = '') => {
   const queryClient = new QueryClient({
@@ -24,6 +27,11 @@ const createTestWrapper = (initialParams = '') => {
 };
 
 describe('TaskDetailPanel Component (Slice 2)', () => {
+  beforeEach(() => {
+    clearMockViewedFilesStore();
+    clearDiffReviewSession();
+  });
+
   it('deve exibir mensagem de instrução quando nenhuma tarefa está selecionada na URL', () => {
     const Wrapper = createTestWrapper();
     render(<TaskDetailPanel />, { wrapper: Wrapper });
@@ -153,6 +161,29 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
       true,
       false,
     );
+  });
+
+  it('marca Diff revisado automaticamente ao marcar todos os arquivos do diff como vistos', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    render(<TaskDetailPanel />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mr-diff-viewer')).toBeInTheDocument();
+    });
+
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByTestId('checklist-dock-toggle'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-diff-reviewed')).not.toBeChecked();
+    });
+
+    await user.click(screen.getByTestId('toggle-current-file-viewed-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-diff-reviewed')).toBeChecked();
+    });
   });
 
   it('deve alternar para a aba da Pipeline e renderizar o PipelineViewer ao clicar em tab-pipeline', async () => {
