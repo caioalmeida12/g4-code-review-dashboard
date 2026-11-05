@@ -9,7 +9,6 @@ import {
   buildMrEnrichmentFields,
   countUnresolvedDiscussions,
   validateNewModelMergeGates,
-  shouldIncludeTaskInCrList,
   resolveClickUpTasksListFailure,
   isOpenMergeRequestState,
   shouldKeepScannedMr,
@@ -296,12 +295,6 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
   });
 
   describe('listagem CR / rate limit', () => {
-    it('exclui task sem MR front sem auto-tag (só filtro)', () => {
-      expect(shouldIncludeTaskInCrList({ hasFrontendMR: false }, false)).toBe(false);
-      expect(shouldIncludeTaskInCrList({ hasFrontendMR: false }, true)).toBe(true);
-      expect(shouldIncludeTaskInCrList({ hasFrontendMR: true }, false)).toBe(true);
-    });
-
     it('propaga 429 em vez de lista vazia silenciosa', () => {
       const resolution = resolveClickUpTasksListFailure(new Error('ClickUp Error (429): Rate limit'));
       expect(resolution.status).toBe(429);

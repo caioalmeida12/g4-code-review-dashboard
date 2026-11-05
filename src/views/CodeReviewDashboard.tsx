@@ -12,11 +12,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { ReturnReasonId } from '../utils/mergePolicy';
 
 export const CodeReviewDashboard: React.FC = () => {
-  const { status, search, taskId, mrId, showBackend } = useTaskUrlParams();
+  const { status, search, taskId, mrId } = useTaskUrlParams();
   const { tasks, isFetching, refetch } = useTasks({
     status,
     search,
-    showBackend,
   });
   const queryClient = useQueryClient();
 

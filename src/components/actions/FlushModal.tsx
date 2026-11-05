@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTasks } from '../../hooks/entities/useTasks';
-import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import {
   useApproveMR,
   useMergeMR,
@@ -49,8 +48,7 @@ interface FlushPreflightRow {
 }
 
 export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSuccess }) => {
-  const { showBackend } = useTaskUrlParams();
-  const { tasks } = useTasks({ status: 'code-review', showBackend });
+  const { tasks } = useTasks({ status: 'code-review' });
   const [isProcessing, setIsProcessing] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [runPipelines, setRunPipelines] = useState(true);

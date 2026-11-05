@@ -78,8 +78,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   isExpanded,
   onToggleExpand,
 }) => {
-  const { taskId, status, search, mrId, setMrId, showBackend } = useTaskUrlParams();
-  const { tasks } = useTasks({ status, search, showBackend });
+  const { taskId, status, search, mrId, setMrId } = useTaskUrlParams();
+  const { tasks } = useTasks({ status, search });
   const { mrs: taskMrs, isFetching: isMRsFetching } = useTaskMRs(taskId);
   const [activeTab, setActiveTab] = useState<'details' | 'diff' | 'pipeline'>('details');
   const [mergeError, setMergeError] = useState<string | null>(null);

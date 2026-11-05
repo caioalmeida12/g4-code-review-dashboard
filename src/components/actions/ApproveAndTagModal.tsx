@@ -69,8 +69,8 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const { status, search, showBackend } = useTaskUrlParams();
-  const { tasks } = useTasks({ status, search, showBackend });
+  const { status, search } = useTaskUrlParams();
+  const { tasks } = useTasks({ status, search });
   const currentTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
   const isMixed = Boolean(
     currentTask?.is_mixed ||

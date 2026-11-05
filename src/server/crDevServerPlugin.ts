@@ -368,17 +368,6 @@ export interface TaskScanAnalysis {
   mrs: any[];
 }
 
-/**
- * Inclusão na listagem CR. Tasks sem MR de front (e sem includeBackend) são só excluídas —
- * nunca auto-tagam cr-front-end-ok no GET (isso estourava rate limit do ClickUp).
- */
-export function shouldIncludeTaskInCrList(
-  analysis: Pick<TaskScanAnalysis, 'hasFrontendMR'>,
-  includeBackend: boolean,
-): boolean {
-  return Boolean(analysis.hasFrontendMR || includeBackend);
-}
-
 /** Só `opened` conta para o CR; `closed` / `merged` / outros estados saem da UI. */
 export function isOpenMergeRequestState(state: string | null | undefined): boolean {
   return String(state || '').toLowerCase() === 'opened';
@@ -847,9 +836,6 @@ export function crDevServerPlugin(): PluginOption {
           if (pathname === '/api/clickup/tasks') {
             const statusParam = reqUrl.searchParams.get('status') || 'code-review';
             const searchParam = reqUrl.searchParams.get('search') || '';
-            const includeBackendParam = reqUrl.searchParams.get('includeBackend');
-            const showBackendParam = reqUrl.searchParams.get('showBackend');
-            const includeBackend = includeBackendParam === 'true' || showBackendParam === 'true';
 
             const statusMap: Record<string, string> = {
               'code-review': 'code review',
@@ -883,10 +869,6 @@ export function crDevServerPlugin(): PluginOption {
 
             const processedTasks = await mapConcurrently(taskScanResults, 6, async (item) => {
               const { task: t, analysis } = item;
-
-              if (!shouldIncludeTaskInCrList(analysis, includeBackend)) {
-                return null;
-              }
 
               let hasConflicts = false;
               let hasPipelineFailure = false;
@@ -924,11 +906,6 @@ export function crDevServerPlugin(): PluginOption {
                     }
                   })
                 );
-              }
-
-              const hasOpenFrontendMr = openMrs.some((m) => isFrontendRepo(m.repo));
-              if (!includeBackend && !hasOpenFrontendMr) {
-                return null;
               }
 
               return {
