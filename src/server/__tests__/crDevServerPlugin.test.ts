@@ -11,6 +11,8 @@ import {
   validateNewModelMergeGates,
   shouldIncludeTaskInCrList,
   resolveClickUpTasksListFailure,
+  isOpenMergeRequestState,
+  shouldKeepScannedMr,
 } from '../crDevServerPlugin';
 
 describe('crDevServerPlugin - MR and Comment Detection', () => {
@@ -304,6 +306,24 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
       const resolution = resolveClickUpTasksListFailure(new Error('ClickUp Error (429): Rate limit'));
       expect(resolution.status).toBe(429);
       expect(resolution.message).toMatch(/rate limit/i);
+    });
+  });
+
+  describe('isOpenMergeRequestState / shouldKeepScannedMr', () => {
+    it('só opened é aberto', () => {
+      expect(isOpenMergeRequestState('opened')).toBe(true);
+      expect(isOpenMergeRequestState('Opened')).toBe(true);
+      expect(isOpenMergeRequestState('closed')).toBe(false);
+      expect(isOpenMergeRequestState('merged')).toBe(false);
+      expect(isOpenMergeRequestState(null)).toBe(false);
+    });
+
+    it('descarta closed/merged e mantém quando não há detalhes', () => {
+      expect(shouldKeepScannedMr({ state: 'opened' })).toBe(true);
+      expect(shouldKeepScannedMr({ state: 'closed' })).toBe(false);
+      expect(shouldKeepScannedMr({ state: 'merged' })).toBe(false);
+      expect(shouldKeepScannedMr(null)).toBe(true);
+      expect(shouldKeepScannedMr(undefined)).toBe(true);
     });
   });
 

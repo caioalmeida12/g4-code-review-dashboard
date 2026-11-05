@@ -363,6 +363,20 @@ export function shouldIncludeTaskInCrList(
   return Boolean(analysis.hasFrontendMR || includeBackend);
 }
 
+/** Só `opened` conta para o CR; `closed` / `merged` / outros estados saem da UI. */
+export function isOpenMergeRequestState(state: string | null | undefined): boolean {
+  return String(state || '').toLowerCase() === 'opened';
+}
+
+/**
+ * Descarta MR quando o GitLab confirmou closed/merged.
+ * Sem detalhes (falha de API) mantém o scan — evita sumir MR aberta por timeout.
+ */
+export function shouldKeepScannedMr(mrDetails: { state?: string | null } | null | undefined): boolean {
+  if (!mrDetails) return true;
+  return isOpenMergeRequestState(mrDetails.state);
+}
+
 export type ClickUpListFailureResolution =
   | { type: 'error'; status: number; message: string };
 
@@ -861,6 +875,7 @@ export function crDevServerPlugin(): PluginOption {
               let hasConflicts = false;
               let hasPipelineFailure = false;
               let hasPipelineRunning = false;
+              const openMrs: any[] = [];
 
               if (analysis.mrs && analysis.mrs.length > 0) {
                 await Promise.all(
@@ -869,6 +884,12 @@ export function crDevServerPlugin(): PluginOption {
                     if (!parsed) return;
                     const rawProjectPath = parsed.projectPath || `desenvolvimento/${mr.repo}`;
                     const mrDetails = await getCachedGitLabMrDetails(rawProjectPath, parsed.mrIid);
+
+                    if (!shouldKeepScannedMr(mrDetails)) {
+                      return;
+                    }
+
+                    openMrs.push(mr);
 
                     if (mrDetails) {
                       const isConflict =
@@ -889,6 +910,11 @@ export function crDevServerPlugin(): PluginOption {
                 );
               }
 
+              const hasOpenFrontendMr = openMrs.some((m) => isFrontendRepo(m.repo));
+              if (!includeBackend && !hasOpenFrontendMr) {
+                return null;
+              }
+
               return {
                 id: t.id,
                 custom_id: t.custom_id || null,
@@ -906,7 +932,7 @@ export function crDevServerPlugin(): PluginOption {
                 creator: {
                   username: t.creator?.username || t.creator?.email || 'Sistema',
                 },
-                mr_urls: analysis.mrs.map((m: any) => m.url),
+                mr_urls: openMrs.map((m: any) => m.url),
                 url: t.url,
                 touches_frontend: analysis.touchesFrontend,
                 touches_backend: analysis.touchesBackend,
@@ -963,6 +989,10 @@ export function crDevServerPlugin(): PluginOption {
                 ]);
               } catch (_) {}
 
+              if (!shouldKeepScannedMr(mrDetails)) {
+                continue;
+              }
+
               const diffStats = getDiffStats(mrChanges);
               const rawPipeline = mrDetails?.head_pipeline || mrDetails?.pipeline;
               const pipelineData = rawPipeline
@@ -994,6 +1024,7 @@ export function crDevServerPlugin(): PluginOption {
                 iid: Number(mrIid),
                 project_path: rawProjectPath,
                 title: mrDetails?.title || `MR #${mrIid} [${mr.repo || parsed?.repo || 'repo'}]`,
+                state: mrDetails?.state || 'opened',
                 source_branch: mrDetails?.source_branch || '',
                 target_branch: mrDetails?.target_branch || '',
                 web_url: mrDetails?.web_url || mr.url,
