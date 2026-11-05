@@ -1,12 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, RotateCcw, Loader2 } from 'lucide-react';
 import { RETURN_REASONS, type ReturnReasonId } from '../../utils/mergePolicy';
+import { listWrongBaseBranches } from '../../utils/baseClassification';
 import { useReturnWithReason } from '../../hooks/entities/useCRActions';
+import { useTaskMRs } from '../../hooks/entities/useMRs';
+import { WrongBaseSummary } from './WrongBaseSummary';
+
+const BASE_REASON_IDS: ReturnReasonId[] = [
+  'homolog_wrong_base',
+  'feature_on_pre_release',
+  'feature_wrong_base',
+  'antecipar_wrong_base',
+];
 
 interface DevolverModalProps {
   isOpen: boolean;
   taskId: string;
   taskCustomId?: string;
+  /** Título da task — usado para listar branches erradas no comentário. */
+  taskName?: string;
   initialReasonId?: ReturnReasonId;
   onClose: () => void;
   onSuccess?: () => void;
@@ -16,6 +28,7 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
   isOpen,
   taskId,
   taskCustomId,
+  taskName,
   initialReasonId = 'other',
   onClose,
   onSuccess,
@@ -24,6 +37,9 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
   const [otherText, setOtherText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const returnMutation = useReturnWithReason();
+  const { mrs, isLoading: mrsLoading, isFetching: mrsFetching } = useTaskMRs(
+    isOpen ? taskId : '',
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -32,6 +48,12 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
       setError(null);
     }
   }, [isOpen, initialReasonId]);
+
+  const showBaseContext = BASE_REASON_IDS.includes(reasonId);
+  const wrongBases = useMemo(
+    () => (taskName ? listWrongBaseBranches(taskName, mrs) : []),
+    [taskName, mrs],
+  );
 
   if (!isOpen) return null;
 
@@ -46,6 +68,7 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
         taskId,
         reasonId,
         otherText: reasonId === 'other' ? otherText : undefined,
+        wrongBases: showBaseContext ? wrongBases : undefined,
       });
       onSuccess?.();
       onClose();
@@ -53,6 +76,8 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
       setError(err?.message || 'Falha ao devolver pedindo correção');
     }
   };
+
+  const mrsBusy = (mrsLoading || mrsFetching) && mrs.length === 0;
 
   return (
     <div
@@ -71,7 +96,7 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-3">
+        <div className="p-4 space-y-4">
           <label className="block text-xs text-slate-400 font-medium">
             Motivo
             <select
@@ -99,6 +124,26 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
                 placeholder="Texto curto"
               />
             </label>
+          )}
+
+          {showBaseContext && (
+            <div
+              className="rounded-lg border border-amber-800/50 bg-amber-950/20 p-3"
+              data-testid="devolver-base-context"
+            >
+              {!taskName ? (
+                <p className="text-sm text-amber-200/90">
+                  Título da task indisponível — não deu para classificar a base.
+                </p>
+              ) : (
+                <WrongBaseSummary
+                  taskTitle={taskName}
+                  mrs={mrs}
+                  loading={mrsBusy}
+                  testIdPrefix="devolver"
+                />
+              )}
+            </div>
           )}
 
           {error && (

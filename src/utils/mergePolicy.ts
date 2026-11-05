@@ -1,9 +1,11 @@
 import type { CrModel } from './crModel';
-import type { BaseMismatchReason } from './baseClassification';
+import type { BaseMismatchReason, WrongBaseBranch } from './baseClassification';
 import {
   PROOF_ATTESTATION_REASON,
   requireProofAttested,
 } from './proofAttestation';
+
+export type { WrongBaseBranch } from './baseClassification';
 
 export const PROTECTED_BRANCHES = [
   'main',
@@ -18,7 +20,7 @@ export type ReturnReasonId =
   | 'homolog_wrong_base'
   | 'feature_on_pre_release'
   | 'feature_wrong_base'
-  | 'frozen_on_pre_release'
+  | 'antecipar_wrong_base'
   | 'mr_not_synced'
   | 'missing_proof'
   | 'other';
@@ -31,19 +33,19 @@ export interface ReturnReason {
 export const RETURN_REASONS: ReturnReason[] = [
   {
     id: 'homolog_wrong_base',
-    label: 'Base errada (Homolog≥26.9 fora de pre-release)',
+    label: 'Base errada (Homologação em Massa fora de pre-release)',
   },
   {
     id: 'feature_on_pre_release',
-    label: 'Base errada (feature em pre-release)',
+    label: 'Base errada (Sprint em pre-release)',
   },
   {
     id: 'feature_wrong_base',
-    label: 'Base errada (feature fora de develop — migrar main/master)',
+    label: 'Base errada (Sprint fora de develop — migrar main/master)',
   },
   {
-    id: 'frozen_on_pre_release',
-    label: 'Homolog<26.9 em pre-release (congelado)',
+    id: 'antecipar_wrong_base',
+    label: 'Base errada (Antecipar fora do mapa 26.6/26.7)',
   },
   {
     id: 'mr_not_synced',
@@ -119,13 +121,35 @@ export function mismatchToReturnReason(
   mismatch: BaseMismatchReason | null,
 ): ReturnReasonId | null {
   if (!mismatch) return null;
-  if (mismatch === 'frozen_invalid') return 'frozen_on_pre_release';
   return mismatch as ReturnReasonId;
+}
+
+const BASE_RETURN_REASONS: ReturnReasonId[] = [
+  'homolog_wrong_base',
+  'feature_on_pre_release',
+  'feature_wrong_base',
+  'antecipar_wrong_base',
+];
+
+function formatWrongBaseLines(wrongBases: WrongBaseBranch[]): string[] {
+  if (wrongBases.length === 0) return [];
+  const lines = ['', 'Branches com base errada:'];
+  for (const w of wrongBases) {
+    const project = w.projectPath ? ` (${w.projectPath})` : '';
+    const flow = w.sourceBranch
+      ? `\`${w.sourceBranch}\` → \`${w.targetBranch}\``
+      : `\`${w.targetBranch}\``;
+    lines.push(
+      `- MR !${w.mrIid}${project}: ${flow} (esperado: \`${w.expectedTarget}\`)`,
+    );
+  }
+  return lines;
 }
 
 export function buildReturnComment(
   reasonId: ReturnReasonId,
   otherText?: string,
+  wrongBases?: WrongBaseBranch[],
 ): string {
   const reason = RETURN_REASONS.find((r) => r.id === reasonId);
   const label = reason?.label || reasonId;
@@ -140,25 +164,25 @@ export function buildReturnComment(
   if (reasonId === 'homolog_wrong_base') {
     lines.push(
       '',
-      'Homologação ≥26.9 deve mirar `pre-release`. Ajuste a base (dev dono da task) e reabra/atualize o MR.',
+      'Homologação em Massa deve mirar `pre-release` no flex-platform. Ajuste a base (dev dono da task) e reabra/atualize o MR.',
     );
   }
   if (reasonId === 'feature_on_pre_release') {
     lines.push(
       '',
-      'Feature/genérico deve mirar `develop`, não `pre-release`.',
+      'Sprint/genérico deve mirar `develop`, não `pre-release`.',
     );
   }
   if (reasonId === 'feature_wrong_base') {
     lines.push(
       '',
-      'Feature/genérico no flex-platform deve mirar `develop`. Migre MRs em `main`/`master` (ou mensais) para `develop` — legado mensal é só `junho-26` e anteriores em repo separado.',
+      'Sprint no flex-platform deve mirar `develop`. Migre MRs em `main`/`master` (ou mensais indevidos) para `develop`. Antecipar usa linhas mensais só quando o título tem `[Antecipar 26.6]` / `[Antecipar 26.7]`.',
     );
   }
-  if (reasonId === 'frozen_on_pre_release') {
+  if (reasonId === 'antecipar_wrong_base') {
     lines.push(
       '',
-      'Homologação <26.9 está congelada: não continuar em `pre-release`.',
+      'Antecipar 26.6 → `junho-26` + `julho-26` + `pre-release`. Antecipar 26.7 → `julho-26` + `pre-release`. Ajuste a base (dev dono).',
     );
   }
   if (reasonId === 'mr_not_synced') {
@@ -170,6 +194,8 @@ export function buildReturnComment(
       'Publique a prova de comportamento na task ClickUp (testes, vídeo, print, log antes→depois, etc.) e peça novo review.',
     );
   }
-  lines.push('', '_Migração/correção de base é responsabilidade do dev dono da task._');
+  if (BASE_RETURN_REASONS.includes(reasonId) && wrongBases?.length) {
+    lines.push(...formatWrongBaseLines(wrongBases));
+  }
   return lines.join('\n');
 }

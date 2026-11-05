@@ -91,6 +91,8 @@ export interface ReturnWithReasonParams {
   taskId: string;
   reasonId: import("../../utils/mergePolicy").ReturnReasonId;
   otherText?: string;
+  /** MRs com target fora da política — entra no comentário de base errada. */
+  wrongBases?: import("../../utils/baseClassification").WrongBaseBranch[];
 }
 
 export function useReturnWithReason() {
@@ -100,9 +102,14 @@ export function useReturnWithReason() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ taskId, reasonId, otherText }: ReturnWithReasonParams) => {
+    mutationFn: async ({
+      taskId,
+      reasonId,
+      otherText,
+      wrongBases,
+    }: ReturnWithReasonParams) => {
       const { buildReturnComment } = await import("../../utils/mergePolicy");
-      const commentText = buildReturnComment(reasonId, otherText);
+      const commentText = buildReturnComment(reasonId, otherText, wrongBases);
       await tagTaskMutation.mutateAsync({ taskId, tag: "cr-corrigir" });
       await updateStatusMutation.mutateAsync({ taskId, status: "em correção" });
       await postCommentMutation.mutateAsync({ taskId, commentText });

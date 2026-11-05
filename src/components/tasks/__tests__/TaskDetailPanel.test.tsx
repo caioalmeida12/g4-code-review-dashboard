@@ -85,7 +85,11 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('review-checklist')).toBeInTheDocument();
+      expect(screen.getByTestId('review-checklist')).toHaveAttribute(
+        'data-layout',
+        'dock',
+      );
+      expect(screen.getByTestId('checklist-dock-bar')).toBeInTheDocument();
       expect(screen.getByTestId('checklist-primary-cta')).toBeInTheDocument();
       expect(screen.queryByTestId('approve-and-move-btn')).not.toBeInTheDocument();
       expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
@@ -95,7 +99,14 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     expect(screen.getByTestId('checklist-primary-cta')).toHaveTextContent(/merge/i);
 
     const { fireEvent } = await import('@testing-library/react');
-    fireEvent.click(screen.getByTestId('checklist-proof-attested'));
+    fireEvent.click(screen.getByTestId('checklist-dock-toggle'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-dock-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('task-comments-list')).toHaveTextContent(/prova/i);
+    });
+
+    fireEvent.click(screen.getByTestId('proof-toggle-seen'));
     fireEvent.click(screen.getByTestId('checklist-diff-reviewed'));
 
     await waitFor(() => {
@@ -120,12 +131,19 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('review-checklist')).toBeInTheDocument();
+      expect(screen.getByTestId('review-checklist')).toHaveAttribute(
+        'data-layout',
+        'dock',
+      );
       expect(screen.getByTestId('checklist-primary-cta')).toBeInTheDocument();
       expect(screen.queryByTestId('merge-mr-btn')).not.toBeInTheDocument();
     });
 
     const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByTestId('checklist-dock-toggle'));
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-other-options-toggle')).toBeInTheDocument();
+    });
     fireEvent.click(screen.getByTestId('checklist-other-options-toggle'));
     fireEvent.click(screen.getByTestId('checklist-other-approve_without_advancing'));
     expect(onApprove).toHaveBeenCalledWith(

@@ -13,7 +13,10 @@ import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getMRProjectName } from '../../utils/mrUtils';
 import { detectCrModel } from '../../utils/crModel';
-import { classifyBaseMismatch } from '../../utils/baseClassification';
+import {
+  classifyBaseMismatch,
+  listWrongBaseBranches,
+} from '../../utils/baseClassification';
 import { buildReturnComment, mismatchToReturnReason } from '../../utils/mergePolicy';
 import { PROOF_ATTESTED_AUDIT_COMMENT } from '../../utils/proofAttestation';
 import { isProofAttestedInSession } from '../../utils/proofAttestationSession';
@@ -32,6 +35,8 @@ interface ApproveAndTagModalProps {
   slimConfirm?: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  /** Abre o DevolverModal com contexto de base (em vez de devolver direto). */
+  onRequestDevolver?: (reasonId: import('../../utils/mergePolicy').ReturnReasonId) => void;
 }
 
 export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
@@ -44,6 +49,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   slimConfirm = false,
   onClose,
   onSuccess,
+  onRequestDevolver,
 }) => {
   const isReject = mode === 'reject';
   const [withoutAdvancing, setWithoutAdvancing] = useState(!isReject && Boolean(initialWithoutAdvancing));
@@ -175,14 +181,20 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
   const handleBaseMismatchReturn = async () => {
     setErrorMsg(null);
+    const reasonId = mismatchToReturnReason(baseMismatch) || 'feature_wrong_base';
+    if (onRequestDevolver) {
+      onClose();
+      onRequestDevolver(reasonId);
+      return;
+    }
     try {
-      const reasonId = mismatchToReturnReason(baseMismatch) || 'feature_wrong_base';
+      const wrongBases = listWrongBaseBranches(taskTitle, taskMrs);
       if (crModel === 'new') {
-        await returnWithReasonMutation.mutateAsync({ taskId, reasonId });
+        await returnWithReasonMutation.mutateAsync({ taskId, reasonId, wrongBases });
       } else {
         await returnToCorrectionMutation.mutateAsync({
           taskId,
-          comment: buildReturnComment(reasonId),
+          comment: buildReturnComment(reasonId, undefined, wrongBases),
         });
       }
       onSuccess();
@@ -395,7 +407,9 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
               reason={baseMismatch}
               taskTitle={taskTitle}
               actualTarget={targetMr.target_branch}
-              onDevolver={handleBaseMismatchReturn}
+              mrs={taskMrs}
+              mrsLoading={isMRsLoading}
+              onDevolver={() => void handleBaseMismatchReturn()}
             />
           )}
 

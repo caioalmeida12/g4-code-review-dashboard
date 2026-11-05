@@ -102,6 +102,22 @@ export const handlers = [
         text: 'Prova: teste vermelho→verde e print do fluxo.',
         date: '1700000000000',
         user: 'dev',
+        images: [
+          {
+            id: `mock-img-${taskId}`,
+            name: 'prova.png',
+            url: 'https://placehold.co/320x180/png?text=prova',
+            thumbnailUrl: 'https://placehold.co/320x180/png?text=prova',
+            caption: 'Antes: checkbox marcado ao reabrir o relatório',
+          },
+          {
+            id: `mock-img-${taskId}-b`,
+            name: 'prova-2.png',
+            url: 'https://placehold.co/320x180/png?text=prova-2',
+            thumbnailUrl: 'https://placehold.co/320x180/png?text=prova-2',
+            caption: 'Depois: checkbox permanece desmarcado',
+          },
+        ],
       },
     ]);
   }),

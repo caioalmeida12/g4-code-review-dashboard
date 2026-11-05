@@ -35,14 +35,14 @@ function wrap(ui: React.ReactElement) {
 }
 
 describe('ProofAttestationBlock', () => {
-  it('mostra botão de devolver só após marcar prova não encontrada', async () => {
+  it('mostra botão de devolver só após marcar não encontrei no toggle', async () => {
     const user = userEvent.setup();
     const onProofNotFound = vi.fn();
     wrap(<Harness onProofNotFound={onProofNotFound} />);
 
     expect(screen.queryByTestId('proof-not-found-return-btn')).not.toBeInTheDocument();
 
-    await user.click(screen.getByTestId('proof-not-found-checkbox'));
+    await user.click(screen.getByTestId('proof-toggle-not-found'));
     expect(screen.getByTestId('proof-not-found-return-btn')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('proof-not-found-return-btn'));
@@ -51,15 +51,18 @@ describe('ProofAttestationBlock', () => {
     });
   });
 
-  it('desmarca "Vi a prova" ao marcar não encontrada', async () => {
+  it('alterna vi / não encontrei no mesmo toggle da seção de comentários', async () => {
     const user = userEvent.setup();
     wrap(<Harness onProofNotFound={vi.fn()} />);
 
-    await user.click(screen.getByTestId('proof-attested-checkbox'));
-    expect(screen.getByTestId('proof-attested-checkbox')).toBeChecked();
+    await user.click(screen.getByTestId('proof-toggle-seen'));
+    expect(screen.getByTestId('proof-toggle-seen')).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(screen.getByTestId('proof-not-found-checkbox'));
-    expect(screen.getByTestId('proof-attested-checkbox')).not.toBeChecked();
-    expect(screen.getByTestId('proof-not-found-checkbox')).toBeChecked();
+    await user.click(screen.getByTestId('proof-toggle-not-found'));
+    expect(screen.getByTestId('proof-toggle-seen')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('proof-toggle-not-found')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 });

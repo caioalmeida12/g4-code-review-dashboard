@@ -72,7 +72,7 @@ describe('RETURN_REASONS / buildReturnComment', () => {
     expect(ids).toContain('homolog_wrong_base');
     expect(ids).toContain('feature_on_pre_release');
     expect(ids).toContain('feature_wrong_base');
-    expect(ids).toContain('frozen_on_pre_release');
+    expect(ids).toContain('antecipar_wrong_base');
     expect(ids).toContain('mr_not_synced');
     expect(ids).toContain('missing_proof');
     expect(ids).toContain('other');
@@ -82,6 +82,30 @@ describe('RETURN_REASONS / buildReturnComment', () => {
     const text = buildReturnComment('homolog_wrong_base');
     expect(text).toMatch(/devolver|correção|base/i);
     expect(text).toContain('pre-release');
+  });
+
+  it('lista branches/MRs com base errada no comentário', () => {
+    const text = buildReturnComment('homolog_wrong_base', undefined, [
+      {
+        mrIid: 101,
+        sourceBranch: 'fix/x-develop',
+        targetBranch: 'develop',
+        expectedTarget: 'pre-release',
+        projectPath: 'g4/flex-platform',
+      },
+      {
+        mrIid: 202,
+        sourceBranch: 'fix/y-main',
+        targetBranch: 'main',
+        expectedTarget: 'pre-release',
+      },
+    ]);
+    expect(text).toContain('Branches com base errada:');
+    expect(text).toContain('MR !101 (g4/flex-platform)');
+    expect(text).toContain('`fix/x-develop` → `develop`');
+    expect(text).toContain('(esperado: `pre-release`)');
+    expect(text).toContain('MR !202');
+    expect(text).toContain('`fix/y-main` → `main`');
   });
 
   it('inclui texto livre no motivo other', () => {

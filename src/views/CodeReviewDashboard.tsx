@@ -34,6 +34,7 @@ export const CodeReviewDashboard: React.FC = () => {
   const [devolverModal, setDevolverModal] = useState<{
     taskId: string;
     taskCustomId?: string;
+    taskName?: string;
     reasonId?: ReturnReasonId;
   } | null>(null);
 
@@ -70,7 +71,13 @@ export const CodeReviewDashboard: React.FC = () => {
     customId?: string,
     reasonId?: ReturnReasonId,
   ) => {
-    setDevolverModal({ taskId, taskCustomId: customId, reasonId });
+    const task = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
+    setDevolverModal({
+      taskId,
+      taskCustomId: customId,
+      taskName: task?.name,
+      reasonId,
+    });
   };
 
   const isViewingDiff = Boolean(mrId);
@@ -100,7 +107,7 @@ export const CodeReviewDashboard: React.FC = () => {
               : isViewingDiff
               ? 'lg:col-span-8'
               : 'lg:col-span-7'
-          } flex flex-col h-[calc(100vh-6rem)] overflow-y-auto transition-all relative`}
+          } flex flex-col h-[calc(100vh-6rem)] overflow-hidden transition-all relative`}
         >
           {selectedTask ? (
             <TaskDetailPanel
@@ -135,6 +142,11 @@ export const CodeReviewDashboard: React.FC = () => {
           slimConfirm={modalTask.slimConfirm}
           onClose={() => setModalTask(null)}
           onSuccess={() => handleRefresh()}
+          onRequestDevolver={(reasonId) => {
+            const { taskId: tid, taskCustomId } = modalTask;
+            setModalTask(null);
+            handleOpenDevolverModal(tid, taskCustomId, reasonId);
+          }}
         />
       )}
 
@@ -143,6 +155,7 @@ export const CodeReviewDashboard: React.FC = () => {
           isOpen={!!devolverModal}
           taskId={devolverModal.taskId}
           taskCustomId={devolverModal.taskCustomId}
+          taskName={devolverModal.taskName}
           initialReasonId={devolverModal.reasonId}
           onClose={() => setDevolverModal(null)}
           onSuccess={() => handleRefresh()}

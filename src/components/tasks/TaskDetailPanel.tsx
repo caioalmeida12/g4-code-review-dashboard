@@ -86,6 +86,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [proofAttested, setProofAttested] = useState(false);
   const [proofNotFound, setProofNotFound] = useState(false);
   const [diffReviewed, setDiffReviewed] = useState(false);
+  const [checklistDockOpen, setChecklistDockOpen] = useState(false);
   const mergeMRMutation = useMergeMR();
   const returnWithReasonMutation = useReturnWithReason();
 
@@ -113,6 +114,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
       setActiveTab('details');
     }
   }, [mrId, isValidMrId]);
+
+  // Diff/Pipeline: checklist recolhido no dock; Detalhes: painel inline.
+  useEffect(() => {
+    setChecklistDockOpen(false);
+  }, [activeTab, taskId]);
 
   const rawNumericIidEarly = isValidMrId ? Number(mrId) : null;
   const numericMrIidEarly =
@@ -242,14 +248,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const handlePrimaryAction = async (id: ReviewPrimaryActionId) => {
     setMergeError(null);
     if (id === 'return_base') {
-      if (crModel === 'new') handleDevolverClick(mismatchToReturnReason(mergeReadiness.baseMismatch) || 'feature_wrong_base');
-      else {
-        onOpenCorrectionModal?.(
-          selectedTask.id,
-          selectedTask.custom_id || undefined,
-          effectiveMrIid ?? undefined,
-        );
-      }
+      handleDevolverClick(
+        mismatchToReturnReason(mergeReadiness.baseMismatch) || 'feature_wrong_base',
+      );
       return;
     }
     if (id === 'return_missing_proof') {
@@ -337,6 +338,31 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         : 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/50';
   }
 
+  const otherActionIds = buildOtherActionIds(
+    intention.primary.id,
+    crModel,
+    Boolean(selectedTask.url),
+  );
+  const checklistSharedProps = {
+    intention,
+    taskId: selectedTask.id,
+    taskUrl: selectedTask.url,
+    proofAttested,
+    proofNotFound,
+    diffReviewed,
+    onProofAttestedChange: handleProofAttestedChange,
+    onProofNotFoundChange: setProofNotFound,
+    onDiffReviewedChange: handleDiffReviewedChange,
+    onPrimaryAction: (id: ReviewPrimaryActionId) => {
+      void handlePrimaryAction(id);
+    },
+    onOtherAction: handleOtherAction,
+    primaryPending: mergeMRMutation.isPending || returnWithReasonMutation.isPending,
+    otherActionIds,
+  };
+  const readingMr =
+    (activeTab === 'diff' || activeTab === 'pipeline') && Boolean(numericMrIid);
+
   return (
     <div
       className="h-full flex flex-col bg-slate-900 border border-slate-800 rounded-lg overflow-hidden"
@@ -383,44 +409,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           )}
         </div>
 
-        <div className="mb-3">
-          <ReviewChecklist
-            intention={intention}
-            taskUrl={selectedTask.url}
-            proofAttested={proofAttested}
-            proofNotFound={proofNotFound}
-            diffReviewed={diffReviewed}
-            onProofAttestedChange={handleProofAttestedChange}
-            onProofNotFoundChange={setProofNotFound}
-            onDiffReviewedChange={handleDiffReviewedChange}
-            onPrimaryAction={(id) => void handlePrimaryAction(id)}
-            onOtherAction={handleOtherAction}
-            primaryPending={
-              mergeMRMutation.isPending || returnWithReasonMutation.isPending
-            }
-            otherActionIds={buildOtherActionIds(
-              intention.primary.id,
-              crModel,
-              Boolean(selectedTask.url),
-            )}
-          />
-          {mergeError && (
-            <p className="mt-1.5 text-[10px] text-rose-400" data-testid="merge-error">
-              {mergeError}
-            </p>
-          )}
-          {crModel === 'new' &&
-            !mergeReadiness.gate.allowed &&
-            intention.primary.id === 'merge' && (
-              <p
-                className="mt-1.5 text-[10px] text-amber-400/90"
-                data-testid="merge-blocked-reason"
-                title={mergeReadiness.gate.reason || ''}
-              >
-                {mergeReadiness.gate.reason}
-              </p>
-            )}
-        </div>
         <h2 className="text-sm font-semibold text-slate-100 leading-snug">
           {selectedTask.name}
         </h2>
@@ -482,46 +470,98 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         )}
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 overflow-hidden flex flex-col">
-        {activeTab === 'diff' && numericMrIid ? (
-          <div className="flex-1 overflow-hidden p-3">
-            <MRDiffViewer
-              mrIid={numericMrIid}
-              projectPath={selectedMr?.project_path}
-              webUrl={taskMrs.find((m) => m.iid === numericMrIid)?.web_url}
-              hasConflict={Boolean(
-                selectedMr?.has_conflicts ||
-                  selectedMr?.merge_status === 'cannot_be_merged' ||
-                  selectedMr?.detailed_merge_status === 'conflict'
+      {readingMr && numericMrIid ? (
+        <div
+          className="flex-1 min-h-0 flex flex-col"
+          data-testid="task-detail-scroll"
+        >
+          <div className="flex-1 min-h-0 overflow-hidden p-3 pb-2">
+            {activeTab === 'diff' ? (
+              <MRDiffViewer
+                mrIid={numericMrIid}
+                projectPath={selectedMr?.project_path}
+                webUrl={taskMrs.find((m) => m.iid === numericMrIid)?.web_url}
+                hasConflict={Boolean(
+                  selectedMr?.has_conflicts ||
+                    selectedMr?.merge_status === 'cannot_be_merged' ||
+                    selectedMr?.detailed_merge_status === 'conflict',
+                )}
+                taskId={selectedTask.id}
+                targetBranch={selectedMr?.target_branch}
+                mrTitle={selectedMr?.title}
+                onAllFilesViewed={() => {
+                  const nextMrIid = getNextMrIid(taskMrs, numericMrIid);
+                  if (nextMrIid !== null) {
+                    setMrId(String(nextMrIid));
+                  }
+                }}
+              />
+            ) : (
+              <PipelineViewer
+                mrIid={numericMrIid}
+                taskId={selectedTask.id}
+                projectPath={selectedMr?.project_path || taskMrs[0]?.project_path}
+              />
+            )}
+          </div>
+          <div className="shrink-0 border-t border-slate-800 bg-slate-950/90 px-3 py-2 relative z-20">
+            <ReviewChecklist
+              {...checklistSharedProps}
+              layout="dock"
+              dockOpen={checklistDockOpen}
+              onDockOpenChange={setChecklistDockOpen}
+            />
+            {mergeError && (
+              <p className="mt-1.5 text-[10px] text-rose-400" data-testid="merge-error">
+                {mergeError}
+              </p>
+            )}
+            {crModel === 'new' &&
+              !mergeReadiness.gate.allowed &&
+              intention.primary.id === 'merge' && (
+                <p
+                  className="mt-1.5 text-[10px] text-amber-400/90"
+                  data-testid="merge-blocked-reason"
+                  title={mergeReadiness.gate.reason || ''}
+                >
+                  {mergeReadiness.gate.reason}
+                </p>
               )}
-              taskId={selectedTask.id}
-              targetBranch={selectedMr?.target_branch}
-              mrTitle={selectedMr?.title}
-              onAllFilesViewed={() => {
-                const nextMrIid = getNextMrIid(taskMrs, numericMrIid);
-                if (nextMrIid !== null) {
-                  setMrId(String(nextMrIid));
-                }
-              }}
-            />
           </div>
-        ) : activeTab === 'pipeline' && numericMrIid ? (
-          <div className="flex-1 overflow-hidden p-3">
-            <PipelineViewer
-              mrIid={numericMrIid}
-              taskId={selectedTask.id}
-              projectPath={selectedMr?.project_path || taskMrs[0]?.project_path}
-            />
+        </div>
+      ) : (
+        <div
+          className="flex-1 overflow-y-auto flex flex-col"
+          data-testid="task-detail-scroll"
+        >
+          <div className="p-4 pb-2 shrink-0">
+            <ReviewChecklist {...checklistSharedProps} layout="inline" />
+            {mergeError && (
+              <p className="mt-1.5 text-[10px] text-rose-400" data-testid="merge-error">
+                {mergeError}
+              </p>
+            )}
+            {crModel === 'new' &&
+              !mergeReadiness.gate.allowed &&
+              intention.primary.id === 'merge' && (
+                <p
+                  className="mt-1.5 text-[10px] text-amber-400/90"
+                  data-testid="merge-blocked-reason"
+                  title={mergeReadiness.gate.reason || ''}
+                >
+                  {mergeReadiness.gate.reason}
+                </p>
+              )}
           </div>
-        ) : (
-          <div className="flex-1 overflow-auto p-4 space-y-6">
-            {/* Meta Info */}
+
+          <div className="p-4 pt-2 space-y-6">
             <div className="grid grid-cols-2 gap-4 text-xs">
               <div className="flex items-center gap-2 text-slate-300">
                 <User className="w-4 h-4 text-slate-500" />
                 <span className="text-slate-400">Solicitante:</span>
-                <span className="font-medium text-slate-200">{selectedTask.creator.username}</span>
+                <span className="font-medium text-slate-200">
+                  {selectedTask.creator.username}
+                </span>
               </div>
 
               <div className="flex items-center gap-2 text-slate-300">
@@ -537,9 +577,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                       tName === 'cr-front-ok' ||
                       tName === 'front-end-ok'
                     ) {
-                      styleClass = 'bg-emerald-950/90 text-emerald-300 border-emerald-500/50';
-                    } else if (tName === 'cr-back-end-ok' || tName === 'cr-backend-ok' || tName === 'cr-back-ok') {
-                      styleClass = 'bg-purple-950/90 text-purple-300 border-purple-500/50';
+                      styleClass =
+                        'bg-emerald-950/90 text-emerald-300 border-emerald-500/50';
+                    } else if (
+                      tName === 'cr-back-end-ok' ||
+                      tName === 'cr-backend-ok' ||
+                      tName === 'cr-back-ok'
+                    ) {
+                      styleClass =
+                        'bg-purple-950/90 text-purple-300 border-purple-500/50';
                     } else if (
                       tName === 'cr-corrigir' ||
                       tName.includes('corrigir') ||
@@ -564,7 +610,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             </div>
 
-            {/* Description */}
             {selectedTask.description && (
               <div className="space-y-1.5">
                 <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -576,7 +621,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             )}
 
-            {/* Merge Requests */}
             <div className="space-y-2">
               <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
                 Merge Requests ({selectedTask.mr_urls?.length || 0})
@@ -584,7 +628,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               <MRList taskId={selectedTask.id} />
             </div>
 
-            {/* Pipeline Viewer inline under Merge Requests */}
             {Boolean(taskMrs.length > 0) && (
               <div className="space-y-2 pt-2 border-t border-slate-800/80">
                 <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -601,8 +644,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -48,6 +48,7 @@ describe('DevolverModal', () => {
         isOpen
         taskId="task-1"
         taskCustomId="JUL001"
+        taskName="OUT000-[Homologação em Massa 26.9] Erro no checkbox"
         initialReasonId="homolog_wrong_base"
         onClose={onClose}
         onSuccess={onSuccess}
@@ -55,6 +56,16 @@ describe('DevolverModal', () => {
     );
 
     expect(screen.getByTestId('devolver-reason-select')).toHaveValue('homolog_wrong_base');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('devolver-base-context')).toBeInTheDocument();
+      expect(screen.getByTestId('devolver-expected-target')).toHaveTextContent('pre-release');
+      expect(screen.getByTestId('devolver-mr-101')).toHaveAttribute('data-base-ok', 'false');
+      expect(screen.getByTestId('devolver-base-context')).toHaveTextContent(/MR !101/);
+      expect(screen.getByTestId('devolver-base-context')).toHaveTextContent(/develop/);
+      expect(screen.getByTestId('devolver-base-context')).toHaveTextContent(/deveria ser/);
+    });
+
     await user.click(screen.getByTestId('confirm-devolver-btn'));
 
     await waitFor(() => {
@@ -64,13 +75,13 @@ describe('DevolverModal', () => {
 
     expect(calls.some((c) => c.url.includes('/tags/cr-corrigir'))).toBe(true);
     expect(calls.some((c) => c.body?.status === 'em correção')).toBe(true);
-    expect(
-      calls.some(
-        (c) =>
-          typeof c.body?.commentText === 'string' &&
-          c.body.commentText.includes('pre-release'),
-      ),
-    ).toBe(true);
+    const commentCall = calls.find(
+      (c) => typeof c.body?.commentText === 'string' && c.body.commentText.includes('pre-release'),
+    );
+    expect(commentCall?.body?.commentText).toContain('Branches com base errada:');
+    expect(commentCall?.body?.commentText).toContain('MR !101');
+    expect(commentCall?.body?.commentText).toMatch(/→ `develop`/);
+    expect(commentCall?.body?.commentText).toContain('(esperado: `pre-release`)');
   });
 
   it('devolve com motivo missing_proof', async () => {

@@ -25,8 +25,8 @@ const createTestWrapper = () => {
 };
 
 async function attestProof(user: ReturnType<typeof userEvent.setup>) {
-  const checkbox = await screen.findByTestId('proof-attested-checkbox');
-  await user.click(checkbox);
+  const toggle = await screen.findByTestId('proof-toggle-seen');
+  await user.click(toggle);
 }
 
 describe('ApproveAndTagModal Component (Slice 5)', () => {
@@ -47,7 +47,8 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
     expect(screen.getByTestId('approve-modal')).toBeInTheDocument();
     expect(screen.getByText(/Aprovar e Mover Tarefa FLEX-101/i)).toBeInTheDocument();
     expect(screen.getByTestId('proof-attestation-block')).toBeInTheDocument();
-    expect(screen.getByTestId('proof-not-found-checkbox')).toBeInTheDocument();
+    expect(screen.getByTestId('proof-toggle-seen')).toBeInTheDocument();
+    expect(screen.getByTestId('proof-toggle-not-found')).toBeInTheDocument();
     expect(screen.getByLabelText(/Aprovar MR #101 no GitLab/i)).toBeChecked();
     expect(screen.getByLabelText(/Adicionar Tag no ClickUp/i)).toBeChecked();
     expect(screen.getByTestId('tag-select')).toHaveValue('cr-front-end-ok');
@@ -124,7 +125,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
       { wrapper: Wrapper },
     );
 
-    await user.click(screen.getByTestId('proof-not-found-checkbox'));
+    await user.click(screen.getByTestId('proof-toggle-not-found'));
     await user.click(screen.getByTestId('proof-not-found-return-btn'));
 
     await waitFor(() => {

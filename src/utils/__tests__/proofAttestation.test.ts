@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   PROOF_ATTESTATION_REASON,
-  PROOF_ATTESTATION_CHECKBOX_LABEL,
+  PROOF_TOGGLE_SEEN_LABEL,
+  PROOF_TOGGLE_NOT_FOUND_LABEL,
+  proofToggleFromFlags,
   requireProofAttested,
 } from '../proofAttestation';
 
@@ -21,7 +23,14 @@ describe('requireProofAttested', () => {
     expect(requireProofAttested(true)).toEqual({ ok: true, reason: null });
   });
 
-  it('expõe copy estável do checkbox', () => {
-    expect(PROOF_ATTESTATION_CHECKBOX_LABEL).toMatch(/vi a prova/i);
+  it('expõe copy estável do toggle', () => {
+    expect(PROOF_TOGGLE_SEEN_LABEL).toMatch(/vi a prova/i);
+    expect(PROOF_TOGGLE_NOT_FOUND_LABEL).toMatch(/não encontrei/i);
+  });
+
+  it('mapeia flags para valor do toggle', () => {
+    expect(proofToggleFromFlags(false, false)).toBe('unset');
+    expect(proofToggleFromFlags(true, false)).toBe('seen');
+    expect(proofToggleFromFlags(false, true)).toBe('not_found');
   });
 });

@@ -2,12 +2,20 @@ import type { PluginOption } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import https from 'https';
+import {
+  normalizeClickUpAttachments as normalizeClickUpAttachmentsShared,
+  normalizeClickUpComments as normalizeClickUpCommentsShared,
+  type ClickUpAttachmentAuthz,
+} from '../utils/clickupComments.js';
 
 /** Helpers de merge (modelo novo) — autocontidos para o tsconfig nodenext do Vite. */
 
 const PROTECTED_BRANCHES = ['main', 'develop', 'pre-release', 'release', 'lts', 'legacy'];
-const HOMOLOG_TITLE_RE =
-  /\[Homologa[cç][aã]o em [Mm]assa\s+(\d+)\.(\d+)(?:\.(\d+))?\]/i;
+const HOMOLOG_MASSA_RE =
+  /\[Homologa[cç][aã]o em [Mm]assa(?:\s+\d+\.\d+(?:\.\d+)?)?\]/i;
+const HOMOLOG_PRODUCAO_RE =
+  /\[Homologa[cç][aã]o (?:em )?[Pp]rodu[cç][aã]o/i;
+const ANTECIPAR_RE = /\[Antecipar\s+(\d+)\.(\d+)(?:\.(\d+))?\]/i;
 const LEGACY_TAG_RE =
   /^(cr-front-end-|cr-front-ok$|cr-frontend-ok$|front-end-ok$|cr-back-end-|cr-back-ok$|cr-backend-ok$|back-end-ok$)/;
 
@@ -20,18 +28,26 @@ function detectCrModelLocal(tags: Array<string | { name?: string }>): 'new' | 'o
   return tags.map(normalizeTagName).some((t) => LEGACY_TAG_RE.test(t)) ? 'old' : 'new';
 }
 
-function isBaseOkLocal(title: string, targetBranch: string): boolean {
-  const match = title.match(HOMOLOG_TITLE_RE);
-  const target = (targetBranch || '').trim();
-  if (!match) {
-    // Feature/genérico no pai: só develop (main/master/mensal = migrar)
-    return target === 'develop';
+/** Espelho de baseClassification.allowedTargets — manter alinhado ao ADR 033. */
+function allowedTargetsLocal(title: string): string[] | null {
+  if (HOMOLOG_MASSA_RE.test(title)) return ['pre-release'];
+  if (HOMOLOG_PRODUCAO_RE.test(title)) return null;
+  const ant = title.match(ANTECIPAR_RE);
+  if (ant) {
+    const major = Number(ant[1]);
+    const minor = Number(ant[2]);
+    if (major === 26 && minor === 6) return ['junho-26', 'julho-26', 'pre-release'];
+    if (major === 26 && minor === 7) return ['julho-26', 'pre-release'];
+    return null;
   }
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const isCurrent = major > 26 || (major === 26 && minor >= 9);
-  if (isCurrent) return target === 'pre-release';
-  return false;
+  return ['develop'];
+}
+
+function isBaseOkLocal(title: string, targetBranch: string): boolean {
+  const allowed = allowedTargetsLocal(title);
+  const target = (targetBranch || '').trim();
+  if (!allowed) return true;
+  return allowed.includes(target);
 }
 
 function isProtectedLocal(branch: string): boolean {
@@ -139,47 +155,15 @@ function markdownLiteToClickUpOpsLocal(
   return ops;
 }
 
-/** Preview enxuto de comentários ClickUp (espelha src/utils/clickupComments.ts). */
-function normalizeClickUpCommentsLocal(payload: unknown): Array<{
-  id: string;
-  text: string;
-  date: string | null;
-  user: string | null;
-}> {
-  const root = payload as { comments?: unknown } | unknown[] | null;
-  const list = Array.isArray(root)
-    ? root
-    : Array.isArray((root as { comments?: unknown })?.comments)
-      ? ((root as { comments: unknown[] }).comments)
-      : [];
-  const mapped: Array<{ id: string; text: string; date: string | null; user: string | null }> = [];
-  for (const raw of list) {
-    if (!raw || typeof raw !== 'object') continue;
-    const c = raw as Record<string, unknown>;
-    const parts: string[] = [];
-    if (typeof c.comment_text === 'string') parts.push(c.comment_text);
-    if (typeof c.text === 'string') parts.push(c.text);
-    if (Array.isArray(c.comment)) {
-      for (const item of c.comment) {
-        if (typeof item === 'string') parts.push(item);
-        else if (item && typeof item === 'object' && (item as { text?: string }).text) {
-          parts.push((item as { text: string }).text);
-        }
-      }
-    }
-    let text = parts.join('\n').trim();
-    if (!text) continue;
-    if (text.length > 400) text = `${text.slice(0, 399)}…`;
-    const userObj = c.user as { username?: string; email?: string } | undefined;
-    mapped.push({
-      id: String(c.id ?? mapped.length),
-      text,
-      date: typeof c.date === 'string' ? c.date : null,
-      user: userObj?.username || userObj?.email || null,
-    });
-    if (mapped.length >= 15) break;
-  }
-  return mapped;
+function normalizeClickUpAttachmentsLocal(payload: unknown): ClickUpAttachmentAuthz[] {
+  return normalizeClickUpAttachmentsShared(payload);
+}
+
+function normalizeClickUpCommentsLocal(
+  payload: unknown,
+  attachments: ClickUpAttachmentAuthz[] = [],
+) {
+  return normalizeClickUpCommentsShared(payload, attachments);
 }
 
 export interface MergeGateServerInput {
@@ -1515,12 +1499,83 @@ export function crDevServerPlugin(): PluginOption {
             }
           }
 
-          // 6.4. ClickUp Task List Comments (preview de prova)
+          // 6.3.5 Proxy de mídia ClickUp (força download; CDN exige authz_token na URL)
+          if (req.method === 'GET' && pathname === '/api/clickup/media') {
+            const mediaUrl = reqUrl.searchParams.get('url') || '';
+            const filenameParam = reqUrl.searchParams.get('filename') || 'prova.png';
+            let parsed: URL;
+            try {
+              parsed = new URL(mediaUrl);
+            } catch {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ error: 'URL inválida' }));
+            }
+            const hostOk =
+              parsed.hostname.endsWith('.clickup-attachments.com') ||
+              parsed.hostname === 'attachments.clickup.com';
+            if (parsed.protocol !== 'https:' || !hostOk) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ error: 'Host de mídia não permitido' }));
+            }
+            const safeName = filenameParam.replace(/[^\w.\-()+ ]+/g, '_').slice(0, 120) || 'prova.png';
+            return new Promise<void>((resolve) => {
+              const upstream = https.get(mediaUrl, (mediaRes) => {
+                const status = mediaRes.statusCode || 0;
+                if (status >= 300 && status < 400 && mediaRes.headers.location) {
+                  res.statusCode = 502;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: 'Redirect inesperado do CDN (token expirado?)' }));
+                  resolve();
+                  return;
+                }
+                if (status < 200 || status >= 300) {
+                  res.statusCode = 502;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: `Falha ao buscar mídia (${status})` }));
+                  resolve();
+                  return;
+                }
+                const contentType = mediaRes.headers['content-type'] || 'application/octet-stream';
+                res.statusCode = 200;
+                res.setHeader('Content-Type', contentType);
+                res.setHeader(
+                  'Content-Disposition',
+                  `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+                );
+                if (mediaRes.headers['content-length']) {
+                  res.setHeader('Content-Length', mediaRes.headers['content-length']);
+                }
+                mediaRes.pipe(res);
+                mediaRes.on('end', () => resolve());
+                mediaRes.on('error', () => {
+                  if (!res.headersSent) {
+                    res.statusCode = 502;
+                    res.end(JSON.stringify({ error: 'Erro no stream da mídia' }));
+                  }
+                  resolve();
+                });
+              });
+              upstream.on('error', (err) => {
+                res.statusCode = 502;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ error: err.message || 'Falha no proxy de mídia' }));
+                resolve();
+              });
+            });
+          }
+
+          // 6.4. ClickUp Task List Comments (preview de prova + imagens com authz)
           if (req.method === 'GET' && pathname.match(/^\/api\/clickup\/tasks\/[^/]+\/comments$/)) {
             const taskId = pathname.split('/')[4];
             try {
-              const clickupRes = await clickupRequest(`/task/${taskId}/comment`, 'GET', null, 5000);
-              const comments = normalizeClickUpCommentsLocal(clickupRes);
+              const [clickupRes, taskRes] = await Promise.all([
+                clickupRequest(`/task/${taskId}/comment`, 'GET', null, 5000),
+                clickupRequest(`/task/${taskId}`, 'GET', null, 5000).catch(() => null),
+              ]);
+              const attachments = normalizeClickUpAttachmentsLocal(taskRes || {});
+              const comments = normalizeClickUpCommentsLocal(clickupRes, attachments);
               res.setHeader('Content-Type', 'application/json');
               return res.end(JSON.stringify(comments));
             } catch (err: any) {

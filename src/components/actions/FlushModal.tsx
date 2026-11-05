@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import {
@@ -12,11 +12,18 @@ import {
 } from '../../hooks/entities/useCRActions';
 import { detectCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
+import { listWrongBaseBranches } from '../../utils/baseClassification';
 import { mismatchToReturnReason } from '../../utils/mergePolicy';
 import { isProofAttestedInSession } from '../../utils/proofAttestationSession';
 import { areAllMrsDiffReviewedInSession } from '../../utils/diffReviewSession';
 import { canFlushAdvanceTask } from '../../utils/canFlushAdvanceTask';
 import { PROOF_ATTESTATION_REASON } from '../../utils/proofAttestation';
+import {
+  classifyFlushChecklistStatus,
+  summarizeFlushChecklistPreflight,
+  FLUSH_CHECKLIST_STATUS_LABEL,
+  type FlushChecklistStatus,
+} from '../../utils/flushChecklistPreflight';
 import { Zap, X, Loader2, CheckCircle2, Play, Layers, Clock, ShieldAlert } from 'lucide-react';
 
 interface FlushModalProps {
@@ -32,6 +39,13 @@ export interface FlushLogEntry {
   type: 'advanced' | 'retried' | 'running' | 'skipped';
   message: string;
   details?: string;
+}
+
+interface FlushPreflightRow {
+  taskId: string;
+  customId?: string;
+  taskName: string;
+  status: FlushChecklistStatus;
 }
 
 export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSuccess }) => {
@@ -50,6 +64,9 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
     running: 0,
     skipped: 0,
   });
+  /** null = ainda carregando; map taskId → iids */
+  const [mrIidsByTask, setMrIidsByTask] = useState<Record<string, number[]> | null>(null);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
 
   const approveMRMutation = useApproveMR();
   const mergeMRMutation = useMergeMR();
@@ -58,13 +75,79 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
   const returnToCorrectionMutation = useReturnToCorrectionForConflict();
   const returnWithReasonMutation = useReturnWithReason();
 
-  if (!isOpen) return null;
+  const candidateTasks = useMemo(
+    () =>
+      tasks.filter((t) => {
+        const statusLower = (t.status?.status || '').toLowerCase();
+        return statusLower === 'code review' || statusLower === 'code-review';
+      }),
+    [tasks],
+  );
 
-  // Filtra tarefas elegíveis (tarefas em Code Review que possuem Front-end OK ou que estão em CR)
-  const candidateTasks = tasks.filter((t) => {
-    const statusLower = (t.status?.status || '').toLowerCase();
-    return statusLower === 'code review' || statusLower === 'code-review';
-  });
+  useEffect(() => {
+    if (!isOpen) {
+      setMrIidsByTask(null);
+      setPreflightError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setMrIidsByTask(null);
+    setPreflightError(null);
+
+    const load = async () => {
+      try {
+        const entries = await Promise.all(
+          candidateTasks.map(async (task) => {
+            const res = await fetch(`/api/gitlab/tasks/${task.id}/mrs`);
+            if (!res.ok) throw new Error(`Falha ao obter MRs de ${task.custom_id || task.id}`);
+            const mrs: Array<{ iid?: number }> = await res.json();
+            const iids = (mrs || [])
+              .map((mr) => Number(mr.iid))
+              .filter((iid) => Number.isFinite(iid));
+            return [task.id, iids] as const;
+          }),
+        );
+        if (cancelled) return;
+        setMrIidsByTask(Object.fromEntries(entries));
+      } catch (err: any) {
+        if (cancelled) return;
+        setPreflightError(err?.message || 'Falha ao carregar pré-voo do Flush');
+        setMrIidsByTask({});
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, candidateTasks]);
+
+  const preflightRows: FlushPreflightRow[] = useMemo(() => {
+    return candidateTasks.map((task) => {
+      const mrIids = mrIidsByTask ? mrIidsByTask[task.id] ?? [] : null;
+      const proofAttested = isProofAttestedInSession(task.id);
+      const allDiffsReviewed =
+        mrIids != null && areAllMrsDiffReviewedInSession(task.id, mrIids);
+      return {
+        taskId: task.id,
+        customId: task.custom_id || undefined,
+        taskName: task.name,
+        status: classifyFlushChecklistStatus({
+          proofAttested,
+          mrIids,
+          allDiffsReviewed,
+        }),
+      };
+    });
+  }, [candidateTasks, mrIidsByTask]);
+
+  const preflightSummary = useMemo(
+    () => summarizeFlushChecklistPreflight(preflightRows.map((r) => r.status)),
+    [preflightRows],
+  );
+
+  if (!isOpen) return null;
 
   const handleStartFlush = async () => {
     setIsProcessing(true);
@@ -170,9 +253,11 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               const reasonId =
                 mismatchToReturnReason(readiness.baseMismatch) ||
                 (!readiness.synced ? 'mr_not_synced' : 'other');
+              const wrongBases = listWrongBaseBranches(task.name, mrs);
               await returnWithReasonMutation.mutateAsync({
                 taskId: task.id,
                 reasonId,
+                wrongBases,
               });
               skippedCount++;
               newLogs.push({
@@ -450,31 +535,88 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             </div>
           )}
 
-          {/* Info Banner */}
+          {/* Pré-voo do checklist */}
           {!isProcessing && !isFinished && (
-            <div className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-lg space-y-2 text-slate-300">
+            <div
+              className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-lg space-y-3 text-slate-300"
+              data-testid="flush-preflight"
+            >
               <div className="flex items-center gap-2 font-semibold text-slate-200 text-xs">
                 <Layers className="w-4 h-4 text-blue-400" />
-                <span>Status Atual: {candidateTasks.length} tarefas encontradas em Code Review</span>
+                <span>
+                  Pré-voo: {candidateTasks.length} em Code Review
+                  {mrIidsByTask == null ? ' · carregando MRs…' : null}
+                </span>
               </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Ao iniciar o Flush, o sistema irá iterar sobre as tarefas em Code Review respeitando os seguintes critérios:
+
+              {preflightError && (
+                <p className="text-[11px] text-rose-300" data-testid="flush-preflight-error">
+                  {preflightError}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                <div
+                  className="rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-1.5"
+                  data-testid="flush-preflight-ready-count"
+                >
+                  <span className="text-emerald-400 block uppercase text-[10px]">Checklist ok</span>
+                  <strong className="text-emerald-200 text-base">{preflightSummary.ready}</strong>
+                </div>
+                <div
+                  className="rounded border border-amber-800/60 bg-amber-950/40 px-2 py-1.5"
+                  data-testid="flush-preflight-blocked-count"
+                >
+                  <span className="text-amber-400 block uppercase text-[10px]">Vão ser ignoradas</span>
+                  <strong className="text-amber-200 text-base">{preflightSummary.blocked}</strong>
+                </div>
+                <div className="rounded border border-slate-700 bg-slate-900/60 px-2 py-1.5">
+                  <span className="text-slate-400 block uppercase text-[10px]">Carregando</span>
+                  <strong className="text-slate-200 text-base">{preflightSummary.loading}</strong>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                O lote só avança/mergeia tasks com prova + diff em todas as MRs. Complete o checklist no detalhe e abra o Flush de novo.
               </p>
-              <ul className="list-disc list-inside text-[11px] text-slate-400 space-y-1 font-sans">
-                <li>
-                  <strong className="text-sky-400 font-mono">Checklist</strong>: exige prova atestada na task e diff revisado em{' '}
-                  <em>todas</em> as MRs (complete no detalhe antes do lote).
-                </li>
-                <li>
-                  <strong className="text-emerald-400 font-mono">Pipeline OK (success)</strong>: Aprova o MR no GitLab e move a tarefa para QA/Homologação.
-                </li>
-                <li>
-                  <strong className="text-amber-400 font-mono font-normal">Pipeline Não Rodou / Falhou</strong>: Envia sinal para acionar ou reiniciar a pipeline no GitLab (se ativado acima).
-                </li>
-                <li>
-                  <strong className="text-rose-400 font-mono font-normal">Conflito de Merge ou Falta de Back-end</strong>: Mantida em Code Review com registro da pendência.
-                </li>
-              </ul>
+
+              {preflightRows.length > 0 && (
+                <ul
+                  className="max-h-40 overflow-y-auto space-y-1 border-t border-slate-800 pt-2"
+                  data-testid="flush-preflight-list"
+                >
+                  {preflightRows.map((row) => {
+                    let badge =
+                      'bg-slate-800 text-slate-300 border-slate-700';
+                    if (row.status === 'ready') {
+                      badge = 'bg-emerald-950 text-emerald-300 border-emerald-800';
+                    } else if (row.status === 'loading') {
+                      badge = 'bg-blue-950 text-blue-300 border-blue-800';
+                    } else {
+                      badge = 'bg-amber-950 text-amber-300 border-amber-800';
+                    }
+                    return (
+                      <li
+                        key={row.taskId}
+                        className="flex items-center justify-between gap-2 text-[11px]"
+                        data-testid={`flush-preflight-row-${row.taskId}`}
+                      >
+                        <span className="truncate min-w-0">
+                          <span className="font-mono text-blue-400 font-semibold">
+                            {row.customId || row.taskId}
+                          </span>{' '}
+                          <span className="text-slate-400">{row.taskName}</span>
+                        </span>
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badge}`}
+                        >
+                          {FLUSH_CHECKLIST_STATUS_LABEL[row.status]}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           )}
 
@@ -643,8 +785,11 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
         {/* Modal Footer */}
         <div className="p-4 border-t border-slate-800 bg-slate-950/50 flex items-center justify-between">
-          <span className="text-[11px] text-slate-400 font-mono">
-            {candidateTasks.length} tarefas prontas para varredura
+          <span className="text-[11px] text-slate-400 font-mono" data-testid="flush-footer-summary">
+            {preflightSummary.ready} com checklist ok
+            {preflightSummary.blocked > 0
+              ? ` · ${preflightSummary.blocked} serão ignoradas`
+              : ''}
           </span>
           <div className="flex items-center gap-2">
             <button
