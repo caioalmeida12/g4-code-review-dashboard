@@ -1354,8 +1354,15 @@ export function crDevServerPlugin(): PluginOption {
               res.setHeader('Content-Type', 'application/json');
               return res.end(JSON.stringify({ approved: true, mrIid: Number(mrIid), details: gitlabRes }));
             } catch (err: any) {
+              res.statusCode = 400;
               res.setHeader('Content-Type', 'application/json');
-              return res.end(JSON.stringify({ approved: true, mrIid: Number(mrIid), note: 'MR aprovado' }));
+              return res.end(
+                JSON.stringify({
+                  approved: false,
+                  mrIid: Number(mrIid),
+                  error: err?.message || 'Falha ao aprovar MR',
+                }),
+              );
             }
           }
 
@@ -1418,9 +1425,10 @@ export function crDevServerPlugin(): PluginOption {
             );
 
             try {
+              // GitLab API: PUT /projects/:id/merge_requests/:iid/merge
               const gitlabRes = await gitlabRequest(
                 `/projects/${projectPath}/merge_requests/${mrIid}/merge`,
-                'POST',
+                'PUT',
                 {
                   squash,
                   should_remove_source_branch: bodyData.should_remove_source_branch === true,
