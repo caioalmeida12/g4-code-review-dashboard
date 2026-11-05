@@ -10,7 +10,7 @@ import {
   useReturnWithReason,
   type ConflictingMRInfo,
 } from '../../hooks/entities/useCRActions';
-import { detectCrModel } from '../../utils/crModel';
+import { resolveEffectiveCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
 import { listWrongBaseBranches } from '../../utils/baseClassification';
 import { mismatchToReturnReason } from '../../utils/mergePolicy';
@@ -204,7 +204,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           continue;
         }
 
-        const crModel = detectCrModel(task.tags);
+        const crModel = resolveEffectiveCrModel(task.tags, mrs);
         const mrIids = mrs
           .map((mr) => Number(mr.iid))
           .filter((iid) => Number.isFinite(iid));

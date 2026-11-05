@@ -11,7 +11,7 @@ import {
   type OtherReviewActionId,
 } from '../actions/ReviewChecklist';
 import { getMRProjectName, getNextMrIid, isFrontendMR } from '../../utils/mrUtils';
-import { detectCrModel } from '../../utils/crModel';
+import { resolveEffectiveCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
 import { mismatchToReturnReason, type ReturnReasonId } from '../../utils/mergePolicy';
 import {
@@ -153,7 +153,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const selectedMrIsFrontend = selectedMr ? isFrontendMR(selectedMr) : true;
   const selectedMrProjectName = selectedMr ? getMRProjectName(selectedMr) : '';
   const mrPipelineStatus = selectedMr?.pipeline?.status;
-  const crModel = detectCrModel(selectedTask.tags);
+  const crModel = resolveEffectiveCrModel(selectedTask.tags, taskMrs);
   const mergeReadiness = evaluateTaskMergeReadiness(
     selectedTask,
     taskMrs,

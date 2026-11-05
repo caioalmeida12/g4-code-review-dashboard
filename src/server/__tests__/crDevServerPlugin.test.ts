@@ -380,6 +380,19 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
       });
       expect(blocked.ok).toBe(false);
 
+      const flexLegacyTags = validateNewModelMergeGates({
+        taskTags: ['cr-front-end-ok'],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x-pre-release',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+        projectPath: 'desenvolvimento/flex-platform',
+      });
+      expect(flexLegacyTags.ok).toBe(true);
+
       const wrongBase = validateNewModelMergeGates({
         taskTags: [],
         taskTitle: '[Homologação em Massa 26.9] fix',

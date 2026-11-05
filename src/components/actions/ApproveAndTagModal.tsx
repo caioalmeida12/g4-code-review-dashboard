@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   useApproveMR,
+  useMergeMR,
   useTagTask,
   useUpdateTaskStatus,
   usePostClickUpComment,
@@ -11,7 +12,8 @@ import {
 import { useTaskMRs, useMRPipeline } from '../../hooks/entities/useMRs';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
-import { getMRProjectName } from '../../utils/mrUtils';
+import { getMRProjectName, isFlexPlatformMr } from '../../utils/mrUtils';
+import { shouldSquash } from '../../utils/mergePolicy';
 import { detectCrModel } from '../../utils/crModel';
 import {
   classifyBaseMismatch,
@@ -87,6 +89,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const { mrs: taskMrs, isLoading: isMRsLoading } = useTaskMRs(taskId);
   const targetMr = mrIid ? taskMrs.find((m) => m.iid === mrIid) || taskMrs[0] : taskMrs[0];
   const effectiveMrIid = mrIid || targetMr?.iid;
+  const targetIsFlexPlatform = isFlexPlatformMr(targetMr);
 
   // Só faz a busca secundária se o objeto MR principal ainda não possuir o status da pipeline
   const needsLivePipelineFetch =
@@ -163,6 +166,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
     );
 
   const approveMRMutation = useApproveMR();
+  const mergeMRMutation = useMergeMR();
   const tagTaskMutation = useTagTask();
   const updateStatusMutation = useUpdateTaskStatus();
   const postCommentMutation = usePostClickUpComment();
@@ -331,20 +335,33 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           });
       }
 
-      // 4. Aprova os MRs no GitLab (se habilitado)
+      // 4. GitLab: flex-platform → merge; demais repos → só approve
       if (approveMr) {
         const mrsToApprove = mrIid
           ? taskMrs.filter((m) => m.iid === mrIid)
           : taskMrs;
 
         for (const m of mrsToApprove) {
-          if (m.iid) {
-            await approveMRMutation.mutateAsync({
+          if (!m.iid) continue;
+          if (isFlexPlatformMr(m)) {
+            await mergeMRMutation.mutateAsync({
               mrIid: m.iid,
               projectPath: m.project_path,
-            }).catch((err) => {
-              console.warn('[CR-WEB] Falha ao aprovar MR no GitLab:', err?.message || err);
+              squash: shouldSquash(m.source_branch || '', m.target_branch || ''),
+              taskTitle: currentTask?.name,
+              taskTags: currentTask?.tags,
+              taskId,
+              proofAttested: proofAttested === true,
             });
+          } else {
+            await approveMRMutation
+              .mutateAsync({
+                mrIid: m.iid,
+                projectPath: m.project_path,
+              })
+              .catch((err) => {
+                console.warn('[CR-WEB] Falha ao aprovar MR no GitLab:', err?.message || err);
+              });
           }
         }
       }
@@ -425,9 +442,13 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 </li>
                 <li>Status: {targetStatus}</li>
                 {approveMr && effectiveMrIid ? (
-                  <li>Aprovar MR #{effectiveMrIid} no GitLab</li>
+                  <li>
+                    {targetIsFlexPlatform ? 'Mergear' : 'Aprovar'} MR #
+                    {effectiveMrIid} no GitLab
+                    {targetIsFlexPlatform ? ' (flex-platform)' : ''}
+                  </li>
                 ) : (
-                  <li>Sem aprovar no GitLab</li>
+                  <li>Sem aprovar/mergear no GitLab</li>
                 )}
                 <li>{proofAttested ? 'Prova atestada' : 'Prova ainda não atestada'}</li>
                 {needsBackendOk ? (
@@ -489,7 +510,11 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 />
                 <div className={`flex items-center gap-2 font-medium ${withoutAdvancing ? 'text-slate-500' : 'text-slate-200'}`}>
                   <GitPullRequest className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Aprovar MR #{mrIid} no GitLab</span>
+                  <span>
+                    {targetIsFlexPlatform ? 'Mergear' : 'Aprovar'} MR #{mrIid} no
+                    GitLab
+                    {targetIsFlexPlatform ? ' (flex-platform)' : ''}
+                  </span>
                 </div>
               </label>
             )}

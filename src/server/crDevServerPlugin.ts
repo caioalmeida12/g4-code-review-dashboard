@@ -176,6 +176,15 @@ export interface MergeGateServerInput {
   discussionsResolved?: boolean;
   /** Ausente ou false bloqueia merge (atestado humano da prova na task). */
   proofAttested?: boolean;
+  /** Path do projeto GitLab — flex-platform sempre pode mergear (mesmo com tags FE/BE). */
+  projectPath?: string;
+}
+
+function isFlexPlatformPathLocal(path: string | null | undefined): boolean {
+  const p = String(path || '')
+    .toLowerCase()
+    .replace(/\\/g, '/');
+  return p === 'flex-platform' || p.endsWith('/flex-platform');
 }
 
 export function validateNewModelMergeGates(input: MergeGateServerInput): {
@@ -184,7 +193,8 @@ export function validateNewModelMergeGates(input: MergeGateServerInput): {
   squash: boolean;
 } {
   const squash = shouldSquashLocal(input.sourceBranch || '', input.targetBranch || '');
-  if (detectCrModelLocal(input.taskTags || []) !== 'new') {
+  const flexPlatform = isFlexPlatformPathLocal(input.projectPath);
+  if (!flexPlatform && detectCrModelLocal(input.taskTags || []) !== 'new') {
     return { ok: false, error: 'Modelo antigo: merge unificado indisponível', squash };
   }
   if (input.discussionsResolved === false) {
@@ -1385,6 +1395,7 @@ export function crDevServerPlugin(): PluginOption {
               synced: enrichment.synced,
               discussionsResolved: enrichment.discussions_resolved,
               proofAttested: bodyData.proofAttested === true,
+              projectPath: projectPathParam,
             });
 
             if (!gate.ok) {

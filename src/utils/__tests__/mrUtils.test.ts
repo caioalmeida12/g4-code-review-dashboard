@@ -4,6 +4,7 @@ import {
   isFrontendMR,
   getNextMrIid,
   areAllDiffFilesViewed,
+  isFlexPlatformMr,
 } from '../mrUtils';
 
 describe('mrUtils', () => {
@@ -40,6 +41,22 @@ describe('mrUtils', () => {
       expect(isFrontendMR({ project_path: 'desenvolvimento/flex-api' })).toBe(false);
       expect(isFrontendMR({ project_path: 'desenvolvimento/mikrotik-service' })).toBe(false);
       expect(isFrontendMR({ web_url: 'https://git.g4flex.com.br/desenvolvimento/ami-service/-/merge_requests/10' })).toBe(false);
+    });
+  });
+
+  describe('isFlexPlatformMr', () => {
+    it('reconhece project_path e web_url do monorepo pai', () => {
+      expect(isFlexPlatformMr({ project_path: 'desenvolvimento/flex-platform' })).toBe(true);
+      expect(isFlexPlatformMr({ project_path: 'flex-platform' })).toBe(true);
+      expect(
+        isFlexPlatformMr({
+          web_url:
+            'https://git.g4flex.com.br:8081/desenvolvimento/flex-platform/-/merge_requests/154',
+        }),
+      ).toBe(true);
+      expect(isFlexPlatformMr({ project_path: 'desenvolvimento/flex-case-front-end' })).toBe(
+        false,
+      );
     });
   });
 

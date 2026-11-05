@@ -1,6 +1,6 @@
 import type { ClickUpTask } from '../types/task';
 import type { GitLabMR } from '../types/mr';
-import { detectCrModel } from './crModel';
+import { resolveEffectiveCrModel } from './crModel';
 import { classifyBaseMismatch, isBaseOk } from './baseClassification';
 import { canMergeNewModel, shouldSquash, type MergeGateResult } from './mergePolicy';
 import { isMrSyncedToTarget } from './mrUtils';
@@ -23,13 +23,13 @@ export function evaluateTaskMergeReadiness(
   preferredMrIid?: number | null,
   proofAttested?: boolean,
 ): TaskMergeReadiness {
-  const model = detectCrModel(task.tags);
   const primaryMr =
     (preferredMrIid
       ? mrs.find((m) => m.iid === preferredMrIid)
       : undefined) ||
     mrs[0] ||
     null;
+  const model = resolveEffectiveCrModel(task.tags, mrs);
 
   if (!primaryMr) {
     return {

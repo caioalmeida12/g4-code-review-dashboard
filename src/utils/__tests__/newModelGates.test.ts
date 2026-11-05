@@ -45,11 +45,11 @@ describe('evaluateTaskMergeReadiness', () => {
     ).toBe(false);
   });
 
-  it('bloqueia legado e base errada', () => {
+  it('bloqueia legado (repo separado) e base errada', () => {
     expect(
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [{ name: 'cr-front-end-ok', tag_fg: '', tag_bg: '' }] },
-        [makeMr()],
+        [makeMr({ project_path: 'desenvolvimento/flex-case-front-end' })],
         null,
         true,
       ).gate.allowed,
@@ -63,6 +63,20 @@ describe('evaluateTaskMergeReadiness', () => {
         true,
       ).gate.allowed,
     ).toBe(false);
+  });
+
+  it('flex-platform mergeia mesmo com tags FE/BE legadas', () => {
+    const result = evaluateTaskMergeReadiness(
+      {
+        name: '[Homologação em Massa 26.9] fix',
+        tags: [{ name: 'cr-front-end-ok', tag_fg: '', tag_bg: '' }],
+      },
+      [makeMr({ project_path: 'desenvolvimento/flex-platform' })],
+      null,
+      true,
+    );
+    expect(result.model).toBe('new');
+    expect(result.gate.allowed).toBe(true);
   });
 
   it('bloqueia MR behind', () => {

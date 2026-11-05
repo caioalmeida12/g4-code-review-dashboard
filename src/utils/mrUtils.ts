@@ -62,6 +62,17 @@ export function hasUnresolvedDiscussions(discussions: DiscussionLike[] | null | 
 }
 
 /**
+ * MR do monorepo pai (flex-platform): CR mergeia; repos separados só aprovam.
+ */
+export function isFlexPlatformMr(mr: Partial<GitLabMR> | null | undefined): boolean {
+  if (!mr) return false;
+  const path = (mr.project_path || '').toLowerCase().replace(/\\/g, '/');
+  if (path === 'flex-platform' || path.endsWith('/flex-platform')) return true;
+  const url = (mr.web_url || '').toLowerCase();
+  return /\/flex-platform\/(?:-\/)?merge_requests\//.test(url);
+}
+
+/**
  * Retorna o nome do repositório/projeto ao qual o MR pertence.
  */
 export function getMRProjectName(mr: Partial<GitLabMR>): string {
