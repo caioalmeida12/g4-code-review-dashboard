@@ -1,5 +1,77 @@
 import type { GitLabMR } from '../types/mr';
 
+/** Próximo MR na lista da task após o atual; null se for o último ou não estiver na lista. */
+export function getNextMrIid(
+  mrs: Array<Pick<GitLabMR, 'iid' | 'id'> | { iid?: number; id?: number }>,
+  currentMrIid: number,
+): number | null {
+  const iids = mrs
+    .map((m) => (typeof m.iid === 'number' ? m.iid : m.id))
+    .filter((id): id is number => typeof id === 'number' && !Number.isNaN(id));
+  const idx = iids.findIndex((id) => id === currentMrIid);
+  if (idx === -1 || idx >= iids.length - 1) return null;
+  return iids[idx + 1] ?? null;
+}
+
+export function areAllDiffFilesViewed(
+  filePaths: string[],
+  viewedFiles: Iterable<string>,
+): boolean {
+  if (filePaths.length === 0) return false;
+  const viewed = new Set(viewedFiles);
+  return filePaths.every((path) => viewed.has(path));
+}
+
+export interface MrSyncInput {
+  detailed_merge_status?: string | null;
+  merge_status?: string | null;
+  has_conflicts?: boolean | null;
+  diverged_commits_count?: number | null;
+}
+
+export interface DiscussionNoteLike {
+  resolvable?: boolean;
+  resolved?: boolean;
+  body?: string;
+}
+
+export interface DiscussionLike {
+  notes?: DiscussionNoteLike[];
+}
+
+/**
+ * MR sincronizada à base: sem conflito, sem need_rebase e sem commits divergidos.
+ */
+export function isMrSyncedToTarget(mr: MrSyncInput): boolean {
+  if (mr.has_conflicts) return false;
+  const status = (mr.detailed_merge_status || mr.merge_status || '').toLowerCase();
+  if (status === 'need_rebase' || status === 'conflict' || status === 'cannot_be_merged') {
+    return false;
+  }
+  if (typeof mr.diverged_commits_count === 'number' && mr.diverged_commits_count > 0) {
+    return false;
+  }
+  return true;
+}
+
+export function hasUnresolvedDiscussions(discussions: DiscussionLike[] | null | undefined): boolean {
+  if (!discussions || discussions.length === 0) return false;
+  return discussions.some((disc) =>
+    (disc.notes || []).some((note) => note.resolvable === true && note.resolved !== true),
+  );
+}
+
+/**
+ * MR do monorepo pai (flex-platform): CR mergeia; repos separados só aprovam.
+ */
+export function isFlexPlatformMr(mr: Partial<GitLabMR> | null | undefined): boolean {
+  if (!mr) return false;
+  const path = (mr.project_path || '').toLowerCase().replace(/\\/g, '/');
+  if (path === 'flex-platform' || path.endsWith('/flex-platform')) return true;
+  const url = (mr.web_url || '').toLowerCase();
+  return /\/flex-platform\/(?:-\/)?merge_requests\//.test(url);
+}
+
 /**
  * Retorna o nome do repositório/projeto ao qual o MR pertence.
  */

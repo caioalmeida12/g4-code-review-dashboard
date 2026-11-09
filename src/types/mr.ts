@@ -50,6 +50,10 @@ export interface GitLabMR {
   has_conflicts?: boolean;
   merge_status?: string;
   detailed_merge_status?: string;
+  diverged_commits_count?: number;
+  synced?: boolean;
+  unresolved_discussions_count?: number;
+  discussions_resolved?: boolean;
   author: {
     name: string;
     username: string;

@@ -92,4 +92,29 @@ describe('taskCategories - getTaskCategory', () => {
     });
     expect(getTaskCategory(task)).toBe('PARCIAL');
   });
+
+  it('classifica como CORRECAO no modelo novo com cr-corrigir', () => {
+    const task = makeTask({
+      tags: [{ name: 'cr-corrigir', tag_fg: '#fff', tag_bg: '#000' }],
+    });
+    expect(getTaskCategory(task)).toBe('CORRECAO');
+  });
+
+  it('classifica como OK no modelo novo com cr-ok', () => {
+    const task = makeTask({
+      tags: [{ name: 'cr-ok', tag_fg: '#fff', tag_bg: '#000' }],
+    });
+    expect(getTaskCategory(task)).toBe('OK');
+    expect(TASK_CATEGORIES.OK.label).toBe('✅ CR OK');
+  });
+
+  it('cr-ok prevalece sobre cr-corrigir no modelo novo', () => {
+    const task = makeTask({
+      tags: [
+        { name: 'cr-corrigir', tag_fg: '#fff', tag_bg: '#000' },
+        { name: 'cr-ok', tag_fg: '#fff', tag_bg: '#000' },
+      ],
+    });
+    expect(getTaskCategory(task)).toBe('OK');
+  });
 });

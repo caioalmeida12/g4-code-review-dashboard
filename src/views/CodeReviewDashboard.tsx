@@ -5,10 +5,12 @@ import { Header } from '../components/layout/Header';
 import { TaskTable } from '../components/tasks/TaskTable';
 import { TaskDetailPanel } from '../components/tasks/TaskDetailPanel';
 import { ApproveAndTagModal } from '../components/actions/ApproveAndTagModal';
+import { DevolverModal } from '../components/actions/DevolverModal';
 import { BatchActionsBar } from '../components/actions/BatchActionsBar';
 import { FlushModal } from '../components/actions/FlushModal';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AppPage } from '../hooks/useAppPage';
+import type { ReturnReasonId } from '../utils/mergePolicy';
 
 interface CodeReviewDashboardProps {
   page?: AppPage;
@@ -19,11 +21,10 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
   page = 'review',
   onChangePage,
 }) => {
-  const { status, search, taskId, mrId, showBackend } = useTaskUrlParams();
+  const { status, search, taskId, mrId } = useTaskUrlParams();
   const { tasks, isFetching, refetch } = useTasks({
     status,
     search,
-    showBackend,
   });
   const queryClient = useQueryClient();
 
@@ -36,6 +37,13 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
     taskCustomId?: string;
     mrIid?: number;
     withoutAdvancing?: boolean;
+    slimConfirm?: boolean;
+  } | null>(null);
+  const [devolverModal, setDevolverModal] = useState<{
+    taskId: string;
+    taskCustomId?: string;
+    taskName?: string;
+    reasonId?: ReturnReasonId;
   } | null>(null);
 
   const selectedTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId) || null;
@@ -49,13 +57,35 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
     taskId: string,
     customId?: string,
     mrIid?: number,
-    withoutAdvancing?: boolean
+    withoutAdvancing?: boolean,
+    slimConfirm?: boolean,
   ) => {
-    setModalTask({ mode: 'approve', taskId, taskCustomId: customId, mrIid, withoutAdvancing });
+    setModalTask({
+      mode: 'approve',
+      taskId,
+      taskCustomId: customId,
+      mrIid,
+      withoutAdvancing,
+      slimConfirm,
+    });
   };
 
   const handleOpenCorrectionModal = (taskId: string, customId?: string, mrIid?: number) => {
     setModalTask({ mode: 'reject', taskId, taskCustomId: customId, mrIid });
+  };
+
+  const handleOpenDevolverModal = (
+    taskId: string,
+    customId?: string,
+    reasonId?: ReturnReasonId,
+  ) => {
+    const task = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
+    setDevolverModal({
+      taskId,
+      taskCustomId: customId,
+      taskName: task?.name,
+      reasonId,
+    });
   };
 
   const isViewingDiff = Boolean(mrId);
@@ -87,12 +117,13 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
               : isViewingDiff
               ? 'lg:col-span-8'
               : 'lg:col-span-7'
-          } flex flex-col h-[calc(100vh-6rem)] overflow-y-auto transition-all relative`}
+          } flex flex-col h-[calc(100vh-6rem)] overflow-hidden transition-all relative`}
         >
           {selectedTask ? (
             <TaskDetailPanel
               onOpenApproveModal={handleOpenApproveModal}
               onOpenCorrectionModal={handleOpenCorrectionModal}
+              onOpenDevolverModal={handleOpenDevolverModal}
               isExpanded={isExpanded}
               onToggleExpand={() => setIsExpanded(!isExpanded)}
             />
@@ -118,7 +149,25 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
           taskCustomId={modalTask.taskCustomId}
           mrIid={modalTask.mrIid}
           initialWithoutAdvancing={modalTask.withoutAdvancing}
+          slimConfirm={modalTask.slimConfirm}
           onClose={() => setModalTask(null)}
+          onSuccess={() => handleRefresh()}
+          onRequestDevolver={(reasonId) => {
+            const { taskId: tid, taskCustomId } = modalTask;
+            setModalTask(null);
+            handleOpenDevolverModal(tid, taskCustomId, reasonId);
+          }}
+        />
+      )}
+
+      {devolverModal && (
+        <DevolverModal
+          isOpen={!!devolverModal}
+          taskId={devolverModal.taskId}
+          taskCustomId={devolverModal.taskCustomId}
+          taskName={devolverModal.taskName}
+          initialReasonId={devolverModal.reasonId}
+          onClose={() => setDevolverModal(null)}
           onSuccess={() => handleRefresh()}
         />
       )}

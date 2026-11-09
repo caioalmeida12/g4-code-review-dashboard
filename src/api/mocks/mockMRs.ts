@@ -1,6 +1,26 @@
 import type { GitLabMR, MRFileDiff } from '../../types/mr';
 
 export const mockGitLabMRs: Record<string, GitLabMR[]> = {
+  'task-legacy-fe': [
+    {
+      id: 101,
+      iid: 101,
+      project_id: 42,
+      title: 'Fix: legado FE',
+      description: '',
+      state: 'opened',
+      web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/101',
+      source_branch: 'fix/LEG001-master',
+      target_branch: 'develop',
+      author: { name: 'Caio Santos', username: 'caio.santos' },
+      pipeline: {
+        id: 9901,
+        status: 'success',
+        web_url: 'https://gitlab.g4.com/front/flex-case/-/pipelines/9901',
+        jobs: [],
+      },
+    },
+  ],
   'task-1': [
     {
       id: 101,
@@ -11,7 +31,12 @@ export const mockGitLabMRs: Record<string, GitLabMR[]> = {
       state: 'opened',
       web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/101',
       source_branch: 'fix/JUL000-corrigir-socket-timeout-master',
-      target_branch: 'master',
+      target_branch: 'develop',
+      has_conflicts: false,
+      detailed_merge_status: 'mergeable',
+      synced: true,
+      discussions_resolved: true,
+      unresolved_discussions_count: 0,
       author: {
         name: 'Caio Santos',
         username: 'caio.santos',
@@ -48,7 +73,7 @@ export const mockGitLabMRs: Record<string, GitLabMR[]> = {
       state: 'opened',
       web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/102',
       source_branch: 'feat/JUL002-date-range-filter',
-      target_branch: 'master',
+      target_branch: 'develop',
       author: {
         name: 'Ana Silva',
         username: 'ana.silva',

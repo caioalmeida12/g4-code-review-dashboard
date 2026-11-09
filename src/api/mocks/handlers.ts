@@ -7,6 +7,10 @@ import { buildActivityStats, filterActivityEntries } from '../../utils/activityS
 
 const mockViewedFilesStore = new Map<number, Set<string>>();
 
+export function clearMockViewedFilesStore(): void {
+  mockViewedFilesStore.clear();
+}
+
 export const handlers = [
   http.get('*/api/activity', ({ request }) => {
     const url = new URL(request.url);
@@ -91,6 +95,20 @@ export const handlers = [
     return HttpResponse.json({ approved: true, mrIid });
   }),
 
+  http.post('*/api/gitlab/mrs/:mrIid/merge', async ({ params, request }) => {
+    const mrIid = Number(params.mrIid);
+    const body = (await request.json().catch(() => ({}))) as {
+      squash?: boolean;
+      taskTags?: unknown[];
+    };
+    return HttpResponse.json({
+      success: true,
+      merged: true,
+      mrIid,
+      squash: body.squash !== false,
+    });
+  }),
+
   http.post('*/api/clickup/tasks/:taskId/tags/:tag', ({ params }) => {
     const taskId = String(params.taskId);
     const tag = String(params.tag);
@@ -101,6 +119,34 @@ export const handlers = [
     const taskId = String(params.taskId);
     const body = (await request.json()) as { status: string };
     return HttpResponse.json({ success: true, taskId, status: body.status });
+  }),
+
+  http.get('*/api/clickup/tasks/:taskId/comments', ({ params }) => {
+    const taskId = String(params.taskId);
+    return HttpResponse.json([
+      {
+        id: `mock-comment-${taskId}`,
+        text: 'Prova: teste vermelho→verde e print do fluxo.',
+        date: '1700000000000',
+        user: 'dev',
+        images: [
+          {
+            id: `mock-img-${taskId}`,
+            name: 'prova.png',
+            url: 'https://placehold.co/320x180/png?text=prova',
+            thumbnailUrl: 'https://placehold.co/320x180/png?text=prova',
+            caption: 'Antes: checkbox marcado ao reabrir o relatório',
+          },
+          {
+            id: `mock-img-${taskId}-b`,
+            name: 'prova-2.png',
+            url: 'https://placehold.co/320x180/png?text=prova-2',
+            thumbnailUrl: 'https://placehold.co/320x180/png?text=prova-2',
+            caption: 'Depois: checkbox permanece desmarcado',
+          },
+        ],
+      },
+    ]);
   }),
 
   http.post('*/api/clickup/tasks/:taskId/comments', async ({ params, request }) => {

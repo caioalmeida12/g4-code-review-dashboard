@@ -24,6 +24,11 @@ const createTestWrapper = () => {
   );
 };
 
+async function attestProof(user: ReturnType<typeof userEvent.setup>) {
+  const toggle = await screen.findByTestId('proof-toggle-seen');
+  await user.click(toggle);
+}
+
 describe('ApproveAndTagModal Component (Slice 5)', () => {
   it('deve renderizar o modal com as opções de aprovação de MR e tag ClickUp', () => {
     const Wrapper = createTestWrapper();
@@ -41,9 +46,93 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
 
     expect(screen.getByTestId('approve-modal')).toBeInTheDocument();
     expect(screen.getByText(/Aprovar e Mover Tarefa FLEX-101/i)).toBeInTheDocument();
+    expect(screen.getByTestId('proof-attestation-block')).toBeInTheDocument();
+    expect(screen.getByTestId('proof-toggle-seen')).toBeInTheDocument();
+    expect(screen.getByTestId('proof-toggle-not-found')).toBeInTheDocument();
     expect(screen.getByLabelText(/Aprovar MR #101 no GitLab/i)).toBeChecked();
     expect(screen.getByLabelText(/Adicionar Tag no ClickUp/i)).toBeChecked();
     expect(screen.getByTestId('tag-select')).toHaveValue('cr-front-end-ok');
+  });
+
+  it('bloqueia aprovação e mostra banner quando MR mira master', async () => {
+    server.use(
+      http.get('*/api/gitlab/tasks/task-legacy-fe/mrs', () =>
+        HttpResponse.json([
+          {
+            id: 101,
+            iid: 101,
+            title: 'MR master',
+            description: '',
+            state: 'opened',
+            web_url: 'https://gitlab.g4.com/-/merge_requests/101',
+            source_branch: 'feat/x',
+            target_branch: 'master',
+            author: { name: 'Dev', username: 'dev' },
+            pipeline: { id: 1, status: 'success', web_url: '' },
+          },
+        ]),
+      ),
+    );
+
+    const Wrapper = createTestWrapper();
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="task-legacy-fe"
+        taskCustomId="LEG001"
+        mrIid={101}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('base-mismatch-banner')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('confirm-approve-btn')).toBeDisabled();
+  });
+
+  it('devolve pedindo prova com comentário pronto no ClickUp', async () => {
+    const user = userEvent.setup();
+    const handleClose = vi.fn();
+    const handleSuccess = vi.fn();
+    let commentText = '';
+    server.use(
+      http.post('*/api/clickup/tasks/:taskId/tags/:tag', () =>
+        HttpResponse.json({ success: true }),
+      ),
+      http.put('*/api/clickup/tasks/:taskId/status', () =>
+        HttpResponse.json({ success: true }),
+      ),
+      http.post('*/api/clickup/tasks/:taskId/comments', async ({ request }) => {
+        const body = (await request.json()) as { commentText?: string };
+        commentText = body.commentText || '';
+        return HttpResponse.json({ success: true });
+      }),
+    );
+
+    const Wrapper = createTestWrapper();
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="task-legacy-fe"
+        taskCustomId="17tmpu81zgh"
+        mrIid={101}
+        onClose={handleClose}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper },
+    );
+
+    await user.click(screen.getByTestId('proof-toggle-not-found'));
+    await user.click(screen.getByTestId('proof-not-found-return-btn'));
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClose).toHaveBeenCalled();
+      expect(commentText).toMatch(/prova de comportamento/i);
+    });
   });
 
   it('deve submeter a aprovação do MR, adição de tag e mudança de status com sucesso', async () => {
@@ -64,6 +153,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
       { wrapper: Wrapper }
     );
 
+    await attestProof(user);
     const submitBtn = screen.getByTestId('confirm-approve-btn');
     await user.click(submitBtn);
 
@@ -99,6 +189,9 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
     const submitBtn = screen.getByTestId('confirm-approve-btn');
     expect(submitBtn).toBeDisabled();
 
+    await attestProof(user);
+    expect(submitBtn).toBeDisabled();
+
     const confirmCheckbox = screen.getByTestId('confirm-pipeline-checkbox');
     await user.click(confirmCheckbox);
 
@@ -126,7 +219,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
             state: 'opened',
             web_url: 'https://gitlab.g4.com/front/flex-case/-/merge_requests/102',
             source_branch: 'feat/date-range-filter',
-            target_branch: 'master',
+            target_branch: 'develop',
             author: { name: 'Ana', username: 'ana.silva' },
             pipeline: { id: 9902, status: 'failed', web_url: 'https://gitlab.g4.com/-/pipelines/9902' },
           },
@@ -178,7 +271,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
             state: 'opened',
             web_url: 'https://gitlab.g4.com/-/merge_requests/200',
             source_branch: 'feat/no-pipeline',
-            target_branch: 'master',
+            target_branch: 'develop',
             author: { name: 'Dev', username: 'dev' },
             // pipeline ausente propositalmente
           },
@@ -242,7 +335,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
             state: 'opened',
             web_url: 'https://gitlab.g4.com/-/merge_requests/301',
             source_branch: 'feat/fullstack',
-            target_branch: 'master',
+            target_branch: 'develop',
             author: { name: 'Dev', username: 'dev' },
             pipeline: { id: 9903, status: 'failed', web_url: 'https://gitlab.g4.com/-/pipelines/9903' },
           },
@@ -301,7 +394,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
             state: 'opened',
             web_url: 'https://gitlab.g4.com/-/merge_requests/401',
             source_branch: 'fix/conflito',
-            target_branch: 'master',
+            target_branch: 'develop',
             has_conflicts: true,
             merge_status: 'cannot_be_merged',
             author: { name: 'Dev', username: 'dev' },
@@ -393,7 +486,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
             state: 'opened',
             web_url: 'https://gitlab.g4.com/-/merge_requests/501',
             source_branch: 'fix/conflito-1',
-            target_branch: 'master',
+            target_branch: 'develop',
             has_conflicts: true,
             merge_status: 'cannot_be_merged',
             author: { name: 'Dev', username: 'dev' },
@@ -407,7 +500,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
             state: 'opened',
             web_url: 'https://gitlab.g4.com/-/merge_requests/502',
             source_branch: 'fix/conflito-2',
-            target_branch: 'master',
+            target_branch: 'develop',
             has_conflicts: true,
             merge_status: 'cannot_be_merged',
             author: { name: 'Dev', username: 'dev' },
@@ -479,6 +572,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
     expect(screen.getByLabelText(/Aprovar MR #101 no GitLab/i)).toBeDisabled();
     expect(screen.getByTestId('status-select')).toHaveValue('code review');
 
+    await attestProof(user);
     const submitBtn = screen.getByTestId('confirm-approve-btn');
     await user.click(submitBtn);
 
@@ -534,6 +628,8 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
 
     expect(screen.getByTestId('without-advancing-checkbox')).toBeChecked();
     expect(screen.getByTestId('status-select')).toHaveValue('code review');
+    expect(screen.getByTestId('confirm-approve-btn')).toBeDisabled();
+    await attestProof(user);
     expect(screen.getByTestId('confirm-approve-btn')).not.toBeDisabled();
   });
 });

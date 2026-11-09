@@ -32,7 +32,7 @@ describe('FlushModal Component', () => {
     expect(screen.queryByTestId('flush-modal')).not.toBeInTheDocument();
   });
 
-  it('deve renderizar o modal com informações, checkbox de pipelines e o botão de Iniciar Flush', () => {
+  it('deve renderizar o modal com pré-voo, checkbox de pipelines e o botão de Iniciar Flush', async () => {
     const Wrapper = createTestWrapper();
     render(<FlushModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} />, {
       wrapper: Wrapper,
@@ -40,9 +40,15 @@ describe('FlushModal Component', () => {
 
     expect(screen.getByTestId('flush-modal')).toBeInTheDocument();
     expect(screen.getByText(/Processador de Flush/i)).toBeInTheDocument();
+    expect(screen.getByTestId('flush-preflight')).toBeInTheDocument();
     expect(screen.getByTestId('run-pipelines-checkbox')).toBeInTheDocument();
     expect(screen.getByTestId('run-pipelines-checkbox')).toBeChecked();
     expect(screen.getByTestId('start-flush-btn')).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('flush-preflight-list')).toBeInTheDocument();
+      expect(screen.getByTestId('flush-preflight-ready-count')).toBeInTheDocument();
+    });
   });
 
   it('deve permitir desmarcar o disparo de pipelines', async () => {

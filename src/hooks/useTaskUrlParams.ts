@@ -1,8 +1,5 @@
-import { useState, useEffect } from 'react';
 import { useQueryState, parseAsString, parseAsStringEnum, parseAsBoolean } from 'nuqs';
 import type { TaskStatus } from '../types/task';
-
-const LOCAL_STORAGE_SHOW_BACKEND_KEY = 'cr_show_backend';
 
 export const useTaskUrlParams = () => {
   const [status, setStatus] = useQueryState<TaskStatus>(
@@ -31,40 +28,10 @@ export const useTaskUrlParams = () => {
     parseAsBoolean.withDefault(false)
   );
 
-  const [showBackendParam, setShowBackendParam] = useQueryState(
-    'showBackend',
-    parseAsBoolean
+  const [sortBySize, setSortBySize] = useQueryState(
+    'sortBySize',
+    parseAsBoolean.withDefault(false)
   );
-
-  const [showBackend, setShowBackendState] = useState<boolean>(() => {
-    if (showBackendParam !== null) return showBackendParam;
-    try {
-      const stored = localStorage.getItem(LOCAL_STORAGE_SHOW_BACKEND_KEY);
-      return stored === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const setShowBackend = (value: boolean | ((prev: boolean) => boolean)) => {
-    setShowBackendState((prev) => {
-      const nextVal = typeof value === 'function' ? value(prev) : value;
-      try {
-        localStorage.setItem(LOCAL_STORAGE_SHOW_BACKEND_KEY, String(nextVal));
-      } catch (_) {}
-      setShowBackendParam(nextVal ? true : null);
-      return nextVal;
-    });
-  };
-
-  useEffect(() => {
-    if (showBackendParam !== null && showBackendParam !== showBackend) {
-      setShowBackendState(showBackendParam);
-      try {
-        localStorage.setItem(LOCAL_STORAGE_SHOW_BACKEND_KEY, String(showBackendParam));
-      } catch (_) {}
-    }
-  }, [showBackendParam]);
 
   return {
     status,
@@ -77,7 +44,7 @@ export const useTaskUrlParams = () => {
     setMrId,
     groupBy,
     setGroupBy,
-    showBackend,
-    setShowBackend,
+    sortBySize,
+    setSortBySize,
   };
 };

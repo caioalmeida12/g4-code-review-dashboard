@@ -1,9 +1,12 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
 import { TaskDetailPanel } from '../TaskDetailPanel';
+import { clearMockViewedFilesStore } from '../../../api/mocks/handlers';
+import { clearDiffReviewSession } from '../../../utils/diffReviewSession';
 
 const createTestWrapper = (initialParams = '') => {
   const queryClient = new QueryClient({
@@ -24,6 +27,11 @@ const createTestWrapper = (initialParams = '') => {
 };
 
 describe('TaskDetailPanel Component (Slice 2)', () => {
+  beforeEach(() => {
+    clearMockViewedFilesStore();
+    clearDiffReviewSession();
+  });
+
   it('deve exibir mensagem de instrução quando nenhuma tarefa está selecionada na URL', () => {
     const Wrapper = createTestWrapper();
     render(<TaskDetailPanel />, { wrapper: Wrapper });
@@ -70,12 +78,56 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     expect(screen.getByText('src/services/socket.js')).toBeInTheDocument();
   });
 
-  it('deve exibir os botões de ação Aprovar, Enviar para Correção e Expandir no cabeçalho', async () => {
+  it('modelo novo: checklist com CTA Merge (sem botões legados de aprovar)', async () => {
+    const onDevolver = vi.fn();
+    const onToggle = vi.fn();
+
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    render(
+      <TaskDetailPanel
+        onOpenDevolverModal={onDevolver}
+        isExpanded={false}
+        onToggleExpand={onToggle}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('review-checklist')).toHaveAttribute(
+        'data-layout',
+        'dock',
+      );
+      expect(screen.getByTestId('checklist-dock-bar')).toBeInTheDocument();
+      expect(screen.getByTestId('checklist-primary-cta')).toBeInTheDocument();
+      expect(screen.queryByTestId('approve-and-move-btn')).not.toBeInTheDocument();
+      expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('checklist-primary-cta')).toBeDisabled();
+    expect(screen.getByTestId('checklist-primary-cta')).toHaveTextContent(/merge/i);
+
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByTestId('checklist-dock-toggle'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-dock-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('task-comments-list')).toHaveTextContent(/prova/i);
+    });
+
+    fireEvent.click(screen.getByTestId('proof-toggle-seen'));
+    fireEvent.click(screen.getByTestId('checklist-diff-reviewed'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-primary-cta')).not.toBeDisabled();
+    });
+  });
+
+  it('modelo antigo: checklist com CTA Aprovar; Outras opções inclui sem avançar', async () => {
     const onApprove = vi.fn();
     const onCorrection = vi.fn();
     const onToggle = vi.fn();
 
-    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-legacy-fe&mrId=101');
     render(
       <TaskDetailPanel
         onOpenApproveModal={onApprove}
@@ -87,15 +139,51 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('approve-and-move-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('approve-without-advancing-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('send-to-correction-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('toggle-expand-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('review-checklist')).toHaveAttribute(
+        'data-layout',
+        'dock',
+      );
+      expect(screen.getByTestId('checklist-primary-cta')).toBeInTheDocument();
+      expect(screen.queryByTestId('merge-mr-btn')).not.toBeInTheDocument();
     });
 
     const { fireEvent } = await import('@testing-library/react');
-    fireEvent.click(screen.getByTestId('approve-without-advancing-btn'));
-    expect(onApprove).toHaveBeenCalledWith('task-1', 'JUL001', 101, true);
+    fireEvent.click(screen.getByTestId('checklist-dock-toggle'));
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-other-options-toggle')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('checklist-other-options-toggle'));
+    fireEvent.click(screen.getByTestId('checklist-other-approve_without_advancing'));
+    expect(onApprove).toHaveBeenCalledWith(
+      'task-legacy-fe',
+      'LEG001',
+      101,
+      true,
+      false,
+    );
+  });
+
+  it('marca Diff revisado automaticamente ao marcar todos os arquivos do diff como vistos', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createTestWrapper('?status=code-review&taskId=task-1&mrId=101');
+    render(<TaskDetailPanel />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mr-diff-viewer')).toBeInTheDocument();
+    });
+
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByTestId('checklist-dock-toggle'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-diff-reviewed')).not.toBeChecked();
+    });
+
+    await user.click(screen.getByTestId('toggle-current-file-viewed-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('checklist-diff-reviewed')).toBeChecked();
+    });
   });
 
   it('deve alternar para a aba da Pipeline e renderizar o PipelineViewer ao clicar em tab-pipeline', async () => {

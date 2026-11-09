@@ -6,6 +6,14 @@ import {
   CLICKUP_STATUS_MAP,
   resolveClickUpStatus,
   TASK_SCAN_CACHE_TTL,
+  buildMrEnrichmentFields,
+  countUnresolvedDiscussions,
+  validateNewModelMergeGates,
+  resolveClickUpTasksListFailure,
+  isOpenMergeRequestState,
+  shouldKeepScannedMr,
+  getDiffLineChangeSize,
+  getDiffStats,
 } from '../crDevServerPlugin';
 
 describe('crDevServerPlugin - MR and Comment Detection', () => {
@@ -69,6 +77,33 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
       expect(analysis.mrs).toHaveLength(2);
       expect(analysis.mrs.map((m) => m.id)).toEqual(['101', '102']);
     });
+
+    it('keeps only the MR URL when a pipeline link and MR: share the same line', () => {
+      const analysis = { touchesFrontend: false, touchesBackend: false, mrs: [] as any[] };
+      const text =
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/pipelines/17402 MR: https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444';
+      scanTaskText(text, analysis);
+
+      expect(analysis.mrs).toHaveLength(1);
+      expect(analysis.mrs[0]).toEqual({
+        id: '444',
+        repo: 'flex-portal-migrations',
+        url: 'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444',
+      });
+    });
+
+    it('keeps only the MR URL when the space between pipeline and MR is encoded as %20', () => {
+      const analysis = { touchesFrontend: false, touchesBackend: false, mrs: [] as any[] };
+      const text =
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/pipelines/17402%20MR:%20https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444';
+      scanTaskText(text, analysis);
+
+      expect(analysis.mrs).toHaveLength(1);
+      expect(analysis.mrs[0].id).toBe('444');
+      expect(analysis.mrs[0].url).toBe(
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444',
+      );
+    });
   });
 
   describe('parseProjectAndIid', () => {
@@ -94,6 +129,17 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         projectPath: 'desenvolvimento/flex-case-front-end',
         repo: 'flex-case-front-end',
         mrIid: '99',
+      });
+    });
+
+    it('extracts the MR from a concatenated pipeline + MR URL', () => {
+      const parsed = parseProjectAndIid(
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/pipelines/17402%20MR:%20https://git.g4flex.com.br:8081/desenvolvimento/flex-portal-migrations/-/merge_requests/444',
+      );
+      expect(parsed).toEqual({
+        projectPath: 'desenvolvimento/flex-portal-migrations',
+        repo: 'flex-portal-migrations',
+        mrIid: '444',
       });
     });
   });
@@ -247,6 +293,177 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
   describe('Task Scan Cache Management', () => {
     it('uses a 30-minute cache TTL and allows selective invalidation by taskId', () => {
       expect(TASK_SCAN_CACHE_TTL).toBe(30 * 60 * 1000);
+    });
+  });
+
+  describe('listagem CR / rate limit', () => {
+    it('propaga 429 em vez de lista vazia silenciosa', () => {
+      const resolution = resolveClickUpTasksListFailure(new Error('ClickUp Error (429): Rate limit'));
+      expect(resolution.status).toBe(429);
+      expect(resolution.message).toMatch(/rate limit/i);
+    });
+  });
+
+  describe('isOpenMergeRequestState / shouldKeepScannedMr', () => {
+    it('só opened é aberto', () => {
+      expect(isOpenMergeRequestState('opened')).toBe(true);
+      expect(isOpenMergeRequestState('Opened')).toBe(true);
+      expect(isOpenMergeRequestState('closed')).toBe(false);
+      expect(isOpenMergeRequestState('merged')).toBe(false);
+      expect(isOpenMergeRequestState(null)).toBe(false);
+    });
+
+    it('descarta closed/merged e mantém quando não há detalhes', () => {
+      expect(shouldKeepScannedMr({ state: 'opened' })).toBe(true);
+      expect(shouldKeepScannedMr({ state: 'closed' })).toBe(false);
+      expect(shouldKeepScannedMr({ state: 'merged' })).toBe(false);
+      expect(shouldKeepScannedMr(null)).toBe(true);
+      expect(shouldKeepScannedMr(undefined)).toBe(true);
+    });
+  });
+
+  describe('merge enrichment / gates (modelo novo)', () => {
+    it('conta discussions não resolvidas', () => {
+      expect(countUnresolvedDiscussions([])).toBe(0);
+      expect(
+        countUnresolvedDiscussions([
+          { notes: [{ resolvable: true, resolved: false }] },
+          { notes: [{ resolvable: true, resolved: true }] },
+        ]),
+      ).toBe(1);
+    });
+
+    it('enriquece MR com synced e discussions_resolved', () => {
+      const fields = buildMrEnrichmentFields(
+        { detailed_merge_status: 'mergeable', has_conflicts: false, diverged_commits_count: 0 },
+        [],
+      );
+      expect(fields.synced).toBe(true);
+      expect(fields.discussions_resolved).toBe(true);
+
+      const behind = buildMrEnrichmentFields(
+        { detailed_merge_status: 'need_rebase', diverged_commits_count: 2 },
+        [{ notes: [{ resolvable: true, resolved: false }] }],
+      );
+      expect(behind.synced).toBe(false);
+      expect(behind.discussions_resolved).toBe(false);
+    });
+
+    it('valida gates do merge no modelo novo', () => {
+      const ok = validateNewModelMergeGates({
+        taskTags: ['cr-ok'],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x-pre-release',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+      });
+      expect(ok.ok).toBe(true);
+      expect(ok.squash).toBe(true);
+
+      const blocked = validateNewModelMergeGates({
+        taskTags: ['cr-front-end-ok'],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+      });
+      expect(blocked.ok).toBe(false);
+
+      const flexLegacyTags = validateNewModelMergeGates({
+        taskTags: ['cr-front-end-ok'],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x-pre-release',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+        projectPath: 'desenvolvimento/flex-platform',
+      });
+      expect(flexLegacyTags.ok).toBe(true);
+
+      const wrongBase = validateNewModelMergeGates({
+        taskTags: [],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'develop',
+        sourceBranch: 'fix/x',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+      });
+      expect(wrongBase.ok).toBe(false);
+
+      const noProof = validateNewModelMergeGates({
+        taskTags: [],
+        taskTitle: '[Homologação em Massa 26.9] fix',
+        targetBranch: 'pre-release',
+        sourceBranch: 'fix/x-pre-release',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+      });
+      expect(noProof.ok).toBe(false);
+      expect(noProof.error).toMatch(/prova de comportamento não atestada/i);
+    });
+
+    it('squash em feature→protected e sem squash entre protected', () => {
+      expect(
+        validateNewModelMergeGates({
+          taskTags: [],
+          taskTitle: 'feat: x',
+          targetBranch: 'develop',
+          sourceBranch: 'feat/x-develop',
+          pipelineStatus: 'success',
+          synced: true,
+          discussionsResolved: true,
+          proofAttested: true,
+          projectPath: 'desenvolvimento/flex-platform',
+        }).squash,
+      ).toBe(true);
+
+      expect(
+        validateNewModelMergeGates({
+          taskTags: [],
+          taskTitle: 'feat: x',
+          targetBranch: 'develop',
+          sourceBranch: 'pre-release',
+          pipelineStatus: 'success',
+          synced: true,
+          discussionsResolved: true,
+          proofAttested: true,
+          projectPath: 'desenvolvimento/flex-platform',
+        }).squash,
+      ).toBe(false);
+    });
+  });
+
+  describe('change_size a partir de linhas do diff', () => {
+    it('conta additions + deletions no patch e soma para a task', () => {
+      const stats = getDiffStats({
+        changes: [
+          {
+            diff: [
+              '--- a/a.ts',
+              '+++ b/a.ts',
+              '@@ -1,2 +1,3 @@',
+              ' unchanged',
+              '-old',
+              '+new',
+              '+extra',
+            ].join('\n'),
+          },
+        ],
+      });
+      expect(stats).toEqual({ filesCount: 1, additions: 2, deletions: 1 });
+      expect(getDiffLineChangeSize(stats)).toBe(3);
+      expect(getDiffLineChangeSize({ additions: 10, deletions: 4 })).toBe(14);
     });
   });
 });

@@ -9,7 +9,12 @@ import type { ClickUpTask, TaskStatus } from '../../types/task';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getTaskCategory, TASK_CATEGORIES } from '../../utils/taskCategories';
-import { Search, AlertCircle, Loader2, Layers, GitMerge, XCircle, Database } from 'lucide-react';
+import {
+  formatChangeSizeLabel,
+  formatFilesChangedLabel,
+  orderTasksForTable,
+} from '../../utils/taskChangeSize';
+import { Search, AlertCircle, Loader2, Layers, GitMerge, XCircle, ArrowDownNarrowWide } from 'lucide-react';
 
 const columnHelper = createColumnHelper<ClickUpTask>();
 
@@ -18,11 +23,22 @@ interface TaskTableProps {
 }
 
 export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
-  const { status, setStatus, search, setSearch, taskId, setTaskId, setMrId, groupBy, setGroupBy, showBackend, setShowBackend } =
-    useTaskUrlParams();
-  const { tasks, isLoading, isFetching, isError } = useTasks({ status, search, showBackend });
+  const {
+    status,
+    setStatus,
+    search,
+    setSearch,
+    taskId,
+    setTaskId,
+    setMrId,
+    groupBy,
+    setGroupBy,
+    sortBySize,
+    setSortBySize,
+  } = useTaskUrlParams();
+  const { tasks, isLoading, isFetching, isError } = useTasks({ status, search });
 
-  // Keybinding [G] para alternar agrupamento por tipo/categoria (mesmo atalho da TUI)
+  // Keybinding [G] agrupar; [S] ordenar por tamanho (menores primeiro)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -36,11 +52,15 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
         e.preventDefault();
         setGroupBy(!groupBy);
       }
+      if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        setSortBySize(!sortBySize);
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [groupBy, setGroupBy]);
+  }, [groupBy, setGroupBy, sortBySize, setSortBySize]);
 
   const [alertFilter, setAlertFilter] = React.useState<'all' | 'conflicts' | 'pipeline_failed'>('all');
 
@@ -60,14 +80,10 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
     return tasks;
   }, [tasks, alertFilter]);
 
-  const sortedTasks = React.useMemo(() => {
-    if (!groupBy) return filteredTasksByAlert;
-    return [...filteredTasksByAlert].sort((a, b) => {
-      const catA = TASK_CATEGORIES[getTaskCategory(a)].order;
-      const catB = TASK_CATEGORIES[getTaskCategory(b)].order;
-      return catA - catB;
-    });
-  }, [filteredTasksByAlert, groupBy]);
+  const sortedTasks = React.useMemo(
+    () => orderTasksForTable(filteredTasksByAlert, { groupBy, sortBySize }),
+    [filteredTasksByAlert, groupBy, sortBySize],
+  );
 
   const columns = React.useMemo(
     () => [
@@ -93,6 +109,8 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
             colorClass = 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40';
 
           const tags = task.tags || [];
+          const changeSizeLabel = formatChangeSizeLabel(task.change_size);
+          const filesChangedLabel = formatFilesChangedLabel(task.files_changed);
 
           return (
             <div className="flex flex-col gap-1.5 py-0.5 min-w-0 pr-1">
@@ -114,6 +132,28 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
                 {task.mr_urls && task.mr_urls.length > 0 && (
                   <span className="text-[11px] text-blue-400 font-medium whitespace-nowrap">
                     {task.mr_urls.length} MR(s)
+                  </span>
+                )}
+
+                {/* Mudanças = arquivos alterados nas MRs abertas */}
+                {filesChangedLabel && (
+                  <span
+                    className="text-[11px] text-slate-400 font-mono whitespace-nowrap"
+                    title="Arquivos alterados (mudanças) somados nas MRs abertas"
+                    data-testid={`files-changed-badge-${task.id}`}
+                  >
+                    {filesChangedLabel}
+                  </span>
+                )}
+
+                {/* Tamanho das mudanças (linhas +/- nas MRs abertas) */}
+                {changeSizeLabel && (
+                  <span
+                    className="text-[11px] text-slate-400 font-mono whitespace-nowrap"
+                    title="Linhas modificadas (additions + deletions) somadas nas MRs abertas"
+                    data-testid={`change-size-badge-${task.id}`}
+                  >
+                    {changeSizeLabel}
                   </span>
                 )}
 
@@ -292,20 +332,20 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
             <span>Agrupar {groupBy ? '(Ativo)' : '[G]'}</span>
           </button>
 
-          {/* Toggle Backend Button */}
+          {/* Sort by change size [S] — menores primeiro */}
           <button
             type="button"
-            onClick={() => setShowBackend(!showBackend)}
-            data-testid="toggle-backend-btn"
+            onClick={() => setSortBySize(!sortBySize)}
+            data-testid="sort-by-size-btn"
             className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all border ${
-              showBackend
-                ? 'bg-purple-600 text-white border-purple-500 shadow-md shadow-purple-500/25'
+              sortBySize
+                ? 'bg-cyan-600 text-white border-cyan-500 shadow-md shadow-cyan-500/25'
                 : 'bg-slate-800/60 text-slate-400 border-slate-700/50 hover:text-slate-200 hover:bg-slate-800'
             }`}
-            title="Alternar exibição de tarefas de Backend"
+            title="Atalho [S] para ordenar pelas MRs com menos linhas modificadas primeiro"
           >
-            <Database className="w-3.5 h-3.5" />
-            <span>Backend {showBackend ? '(On)' : '(Off)'}</span>
+            <ArrowDownNarrowWide className="w-3.5 h-3.5" />
+            <span>Menores {sortBySize ? '(Ativo)' : '[S]'}</span>
           </button>
 
           {/* Quick Filter: Conflitos */}
