@@ -1,11 +1,15 @@
 import React from 'react';
 import { GitPullRequest, RefreshCw, ShieldCheck, Loader2, Zap } from 'lucide-react';
+import { AppNav } from './AppNav';
+import type { AppPage } from '../../hooks/useAppPage';
 
 interface HeaderProps {
   taskCount: number;
   isFetching?: boolean;
   onRefresh: () => void;
   onOpenFlushModal?: () => void;
+  page?: AppPage;
+  onChangePage?: (page: AppPage) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -13,6 +17,8 @@ export const Header: React.FC<HeaderProps> = ({
   isFetching = false,
   onRefresh,
   onOpenFlushModal,
+  page = 'review',
+  onChangePage,
 }) => {
   return (
     <header className="relative bg-slate-950 border-b border-slate-800 px-6 py-3 flex items-center justify-between shadow-md overflow-hidden">
@@ -47,6 +53,8 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       <div className="flex items-center gap-3">
+        {onChangePage ? <AppNav page={page} onChange={onChangePage} /> : null}
+
         <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
           <span>

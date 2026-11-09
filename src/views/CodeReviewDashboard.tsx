@@ -8,8 +8,17 @@ import { ApproveAndTagModal } from '../components/actions/ApproveAndTagModal';
 import { BatchActionsBar } from '../components/actions/BatchActionsBar';
 import { FlushModal } from '../components/actions/FlushModal';
 import { useQueryClient } from '@tanstack/react-query';
+import type { AppPage } from '../hooks/useAppPage';
 
-export const CodeReviewDashboard: React.FC = () => {
+interface CodeReviewDashboardProps {
+  page?: AppPage;
+  onChangePage?: (page: AppPage) => void;
+}
+
+export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
+  page = 'review',
+  onChangePage,
+}) => {
   const { status, search, taskId, mrId, showBackend } = useTaskUrlParams();
   const { tasks, isFetching, refetch } = useTasks({
     status,
@@ -58,6 +67,8 @@ export const CodeReviewDashboard: React.FC = () => {
         isFetching={isFetching}
         onRefresh={handleRefresh}
         onOpenFlushModal={() => setIsFlushOpen(true)}
+        page={page}
+        onChangePage={onChangePage}
       />
 
       <main className="flex-1 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-hidden">

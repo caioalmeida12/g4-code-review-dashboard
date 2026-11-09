@@ -2,6 +2,8 @@ import type { PluginOption } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import https from 'https';
+import { buildActivityResponse } from './activityLog.js';
+import type { ActivityFilters, ActivityStatus } from '../types/activity.js';
 
 function loadMcpEnv(): Record<string, string> {
   const possiblePaths = [
@@ -568,6 +570,21 @@ export function crDevServerPlugin(): PluginOption {
         };
 
         try {
+          // 0. GCH Activity Log (histórico + dashboard)
+          if (req.method === 'GET' && pathname === '/api/activity') {
+            const statusParam = (reqUrl.searchParams.get('status') || '').trim();
+            const filters: ActivityFilters = {
+              days: Number(reqUrl.searchParams.get('days') || 7),
+              tag: reqUrl.searchParams.get('tag') || '',
+              status: (statusParam as ActivityStatus | '') || '',
+              agent: reqUrl.searchParams.get('agent') || '',
+              q: reqUrl.searchParams.get('q') || '',
+            };
+            const payload = buildActivityResponse(filters);
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(JSON.stringify(payload));
+          }
+
           // 1. ClickUp Tasks Endpoint
           if (pathname === '/api/clickup/tasks') {
             const statusParam = reqUrl.searchParams.get('status') || 'code-review';

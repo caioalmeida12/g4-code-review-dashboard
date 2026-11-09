@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { NuqsAdapter } from 'nuqs/adapters/react';
 import { CodeReviewDashboard } from './views/CodeReviewDashboard';
+import { ActivityDashboard } from './views/ActivityDashboard';
+import { useAppPage } from './hooks/useAppPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -12,11 +14,21 @@ const queryClient = new QueryClient({
   },
 });
 
+function AppRoutes() {
+  const [page, setPage] = useAppPage();
+
+  if (page === 'activity') {
+    return <ActivityDashboard page={page} onChangePage={setPage} />;
+  }
+
+  return <CodeReviewDashboard page={page} onChangePage={setPage} />;
+}
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <NuqsAdapter>
-        <CodeReviewDashboard />
+        <AppRoutes />
       </NuqsAdapter>
       <ReactQueryDevtools initialIsOpen={false} buttonPosition="bottom-right" />
     </QueryClientProvider>

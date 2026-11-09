@@ -1,10 +1,37 @@
 import { http, HttpResponse } from 'msw';
 import { mockClickUpTasks } from './mockTasks';
 import { mockGitLabMRs, mockMRDiffs, mockMRPipelines } from './mockMRs';
+import { mockActivityResponse } from './mockActivity';
+import type { ActivityEntry, ActivityStatus } from '../../types/activity';
+import { buildActivityStats, filterActivityEntries } from '../../utils/activityStats';
 
 const mockViewedFilesStore = new Map<number, Set<string>>();
 
 export const handlers = [
+  http.get('*/api/activity', ({ request }) => {
+    const url = new URL(request.url);
+    const filters = {
+      days: Number(url.searchParams.get('days') || 7),
+      tag: url.searchParams.get('tag') || '',
+      status: (url.searchParams.get('status') || '') as ActivityStatus | '',
+      agent: url.searchParams.get('agent') || '',
+      q: url.searchParams.get('q') || '',
+    };
+    const entries = filterActivityEntries(
+      mockActivityResponse.entries as ActivityEntry[],
+      filters,
+    );
+    return HttpResponse.json({
+      ...mockActivityResponse,
+      entries,
+      stats: buildActivityStats(entries, '2026-11-09'),
+      meta: {
+        ...mockActivityResponse.meta,
+        days: filters.days || 7,
+      },
+    });
+  }),
+
   http.get('*/api/clickup/tasks', ({ request }) => {
     const url = new URL(request.url);
     const status = url.searchParams.get('status');
