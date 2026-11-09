@@ -2,8 +2,8 @@ import type { PluginOption } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import https from 'https';
-import { buildActivityResponse } from './activityLog.js';
-import type { ActivityFilters, ActivityStatus } from '../types/activity.js';
+import { appendCrAction, buildCrActionResponse } from './crActionStore.js';
+import type { CrActionFilters, CrActionInput, CrActionType } from '../types/crAction.js';
 import {
   normalizeClickUpAttachments as normalizeClickUpAttachmentsShared,
   normalizeClickUpComments as normalizeClickUpCommentsShared,
@@ -885,19 +885,35 @@ export function crDevServerPlugin(): PluginOption {
         };
 
         try {
-          // 0. GCH Activity Log (histórico + dashboard)
-          if (req.method === 'GET' && pathname === '/api/activity') {
-            const statusParam = (reqUrl.searchParams.get('status') || '').trim();
-            const filters: ActivityFilters = {
-              days: Number(reqUrl.searchParams.get('days') || 7),
-              tag: reqUrl.searchParams.get('tag') || '',
-              status: (statusParam as ActivityStatus | '') || '',
-              agent: reqUrl.searchParams.get('agent') || '',
-              q: reqUrl.searchParams.get('q') || '',
-            };
-            const payload = buildActivityResponse(filters);
-            res.setHeader('Content-Type', 'application/json');
-            return res.end(JSON.stringify(payload));
+          // 0. Histórico de ações do próprio CR Web
+          if (pathname === '/api/cr-actions' || pathname === '/api/activity') {
+            if (req.method === 'GET') {
+              const filters: CrActionFilters = {
+                days: Number(reqUrl.searchParams.get('days') || 7),
+                action: (reqUrl.searchParams.get('action') || '') as CrActionType | '',
+                q: reqUrl.searchParams.get('q') || '',
+              };
+              const payload = buildCrActionResponse(filters);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify(payload));
+            }
+
+            if (req.method === 'POST') {
+              let body: CrActionInput | null = null;
+              try {
+                body = rawBody ? (JSON.parse(rawBody) as CrActionInput) : null;
+              } catch {
+                body = null;
+              }
+              if (!body?.action) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify({ error: 'Campo action é obrigatório' }));
+              }
+              const entry = appendCrAction(body);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ success: true, entry }));
+            }
           }
 
           // 1. ClickUp Tasks Endpoint

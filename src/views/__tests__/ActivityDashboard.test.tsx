@@ -23,20 +23,19 @@ describe('ActivityDashboard', () => {
   afterEach(() => server.resetHandlers());
   afterAll(() => server.close());
 
-  it('shows dashboard cards and history from /api/activity', async () => {
+  it('shows CR Web action dashboard and history', async () => {
     renderPage();
 
     expect(screen.getByTestId('activity-page')).toBeInTheDocument();
-    expect(screen.getByTestId('app-nav')).toBeInTheDocument();
+    expect(screen.getByText('Dashboard de ações')).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByTestId('activity-feed')).toBeInTheDocument();
     });
 
-    expect(
-      screen.getAllByText('Página de histórico + dashboard no CR Web').length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText('Filtro de equipe em campanhas').length).toBeGreaterThan(0);
     expect(screen.getByTestId('activity-dashboard')).toBeInTheDocument();
-    expect(screen.getByText('Task refs em andamento')).toBeInTheDocument();
+    expect(screen.getByTestId('activity-calendar')).toBeInTheDocument();
+    expect(screen.getByText('Tarefas manipuladas')).toBeInTheDocument();
   });
 });

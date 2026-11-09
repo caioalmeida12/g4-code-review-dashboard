@@ -1,12 +1,5 @@
 import React from 'react';
-import {
-  GitPullRequest,
-  RefreshCw,
-  ShieldCheck,
-  Loader2,
-  Zap,
-  LayoutDashboard,
-} from 'lucide-react';
+import { GitPullRequest, RefreshCw, ShieldCheck, Loader2, Zap } from 'lucide-react';
 import { AppNav } from './AppNav';
 import type { AppPage } from '../../hooks/useAppPage';
 
@@ -69,19 +62,6 @@ export const Header: React.FC<HeaderProps> = ({
             <strong className="text-slate-200 font-semibold">{taskCount}</strong>
           </span>
         </div>
-
-        {onChangePage && page !== 'activity' ? (
-          <button
-            type="button"
-            onClick={() => onChangePage('activity')}
-            className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white transition-all flex items-center gap-1.5 text-xs font-semibold shadow-md shadow-violet-600/20"
-            title="Abrir dashboard e histórico de atividade (GCH)"
-            data-testid="goto-activity-dashboard-btn"
-          >
-            <LayoutDashboard className="w-3.5 h-3.5" />
-            <span>Dashboard</span>
-          </button>
-        ) : null}
 
         {onOpenFlushModal && (
           <button

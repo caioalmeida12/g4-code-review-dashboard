@@ -1,34 +1,28 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { ActivityFeed } from '../ActivityFeed';
-import type { ActivityEntry } from '../../../types/activity';
+import type { CrActionEntry } from '../../../types/crAction';
 
-const entries: ActivityEntry[] = [
+const entries: CrActionEntry[] = [
   {
+    id: '1',
     timestamp: '2026-11-09T16:15:31.862Z',
-    agent: 'Cursor',
-    description: 'Página de histórico + dashboard no CR Web',
-    tag: 'feature',
-    status: 'started',
-    task_ref: 'cr-web-activity-dashboard',
-    files: [{ path: 'src/App.tsx', action: 'modified', reason: 'rota' }],
-    summary: 'Implementação em andamento',
+    action: 'devolver',
+    taskId: 'task-1',
+    taskCustomId: 'OUT-100',
+    taskName: 'Filtro de equipe em campanhas',
+    detail: 'base_errada',
   },
 ];
 
 describe('ActivityFeed', () => {
-  it('renders history entries and expands details', async () => {
-    const user = userEvent.setup();
+  it('renders CR Web action history entries', () => {
     render(<ActivityFeed entries={entries} />);
 
-    expect(screen.getByText('Página de histórico + dashboard no CR Web')).toBeInTheDocument();
-    expect(screen.getByText('cr-web-activity-dashboard')).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('activity-row'));
-    expect(screen.getByTestId('activity-details')).toBeInTheDocument();
-    expect(screen.getByText('Implementação em andamento')).toBeInTheDocument();
-    expect(screen.getByText('src/App.tsx')).toBeInTheDocument();
+    expect(screen.getByText('Devolver')).toBeInTheDocument();
+    expect(screen.getByText('OUT-100')).toBeInTheDocument();
+    expect(screen.getByText('Filtro de equipe em campanhas')).toBeInTheDocument();
+    expect(screen.getByText('base_errada')).toBeInTheDocument();
   });
 
   it('shows empty state when there are no entries', () => {

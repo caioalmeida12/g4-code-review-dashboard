@@ -1,28 +1,19 @@
 import React from 'react';
-import type { ActivityFilters as Filters, ActivityStatus } from '../../types/activity';
+import type { CrActionFilters, CrActionType } from '../../types/crAction';
+import { crActionLabel } from '../../utils/crActionStats';
 
 interface ActivityFiltersProps {
-  value: Filters;
-  onChange: (next: Filters) => void;
-  availableTags: string[];
-  availableAgents: string[];
+  value: CrActionFilters;
+  onChange: (next: CrActionFilters) => void;
+  availableActions: CrActionType[];
 }
 
-const STATUSES: Array<{ value: '' | ActivityStatus; label: string }> = [
-  { value: '', label: 'Todos status' },
-  { value: 'started', label: 'started' },
-  { value: 'completed', label: 'completed' },
-  { value: 'interrupted', label: 'interrupted' },
-  { value: 'blocked', label: 'blocked' },
-];
-
-const DAYS = [1, 3, 7, 14, 30];
+const DAYS = [1, 3, 7, 14, 30, 90, 365];
 
 export const ActivityFiltersBar: React.FC<ActivityFiltersProps> = ({
   value,
   onChange,
-  availableTags,
-  availableAgents,
+  availableActions,
 }) => {
   return (
     <div
@@ -46,52 +37,19 @@ export const ActivityFiltersBar: React.FC<ActivityFiltersProps> = ({
       </label>
 
       <label className="flex items-center gap-2 text-xs text-slate-400">
-        Tag
+        Ação
         <select
           className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
-          value={value.tag || ''}
-          onChange={(e) => onChange({ ...value, tag: e.target.value })}
-          data-testid="filter-tag"
+          value={value.action || ''}
+          onChange={(e) =>
+            onChange({ ...value, action: e.target.value as CrActionType | '' })
+          }
+          data-testid="filter-action"
         >
           <option value="">Todas</option>
-          {availableTags.map((tag) => (
-            <option key={tag} value={tag}>
-              {tag}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="flex items-center gap-2 text-xs text-slate-400">
-        Status
-        <select
-          className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
-          value={value.status || ''}
-          onChange={(e) =>
-            onChange({ ...value, status: e.target.value as ActivityStatus | '' })
-          }
-          data-testid="filter-status"
-        >
-          {STATUSES.map((status) => (
-            <option key={status.value || 'all'} value={status.value}>
-              {status.label}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="flex items-center gap-2 text-xs text-slate-400">
-        Agente
-        <select
-          className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
-          value={value.agent || ''}
-          onChange={(e) => onChange({ ...value, agent: e.target.value })}
-          data-testid="filter-agent"
-        >
-          <option value="">Todos</option>
-          {availableAgents.map((agent) => (
-            <option key={agent} value={agent}>
-              {agent}
+          {availableActions.map((action) => (
+            <option key={action} value={action}>
+              {crActionLabel(action)}
             </option>
           ))}
         </select>
@@ -99,7 +57,7 @@ export const ActivityFiltersBar: React.FC<ActivityFiltersProps> = ({
 
       <input
         type="search"
-        placeholder="Buscar descrição, summary, task_ref…"
+        placeholder="Buscar task, MR, detalhe…"
         className="min-w-[220px] flex-1 rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
         value={value.q || ''}
         onChange={(e) => onChange({ ...value, q: e.target.value })}

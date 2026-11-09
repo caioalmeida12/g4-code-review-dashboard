@@ -7,7 +7,7 @@ Uma aplicação moderna e de alta performance construída com **React 19**, **Ty
 ## 🚀 Funcionalidades
 
 - **Dashboard Unificado de Code Review**: Visualização centralizada de tarefas pendentes e seus respetivos Merge Requests.
-- **Atividade (histórico + dashboard)**: feed do log GCH (`log_activity`) com cards por status/tag/agente e task_refs abertas (`#/activity`).
+- **Dashboard de ações**: histórico e estatísticas do que você fez no próprio CR Web (aprovar, devolver, flush, merge…) em `#/activity`.
 - **Visualizador de Diffs Avançado**: Inspeção de alterações em tempo real com comentários em linha, status de arquivos vistos e atalhos rápidos.
 - **Automação de Flush & Status**: Aprovação de MRs e atualização síncrona de status no ClickUp.
 - **Filtros e Persistência**: Suporte a filtragem por tarefas front-end/back-end, busca textual e sincronização por URL.
@@ -56,7 +56,7 @@ Campos configuráveis no `.env`:
 | `CLICKUP_LIST_ID` | ID da lista padrão de tarefas no ClickUp |
 | `VITE_GITLAB_BASE_URL` | URL pública do GitLab para links da interface |
 | `VITE_API_BASE_URL` | (Opcional) URL base da API se hospedada externamente |
-| `GCH_LOGS_DIR` | (Opcional) Diretório dos JSONL do GCH para `/api/activity` |
+| `CR_ACTIONS_STORE` | (Opcional) Caminho do JSONL de ações do CR (`/.data/cr-actions.jsonl` por padrão) |
 
 ---
 

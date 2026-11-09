@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Header } from '../Header';
 
 describe('Header', () => {
-  it('offers a Dashboard button that navigates to the activity page', async () => {
+  it('navigates via the CR/Dashboard slider only', async () => {
     const user = userEvent.setup();
     const onChangePage = vi.fn();
 
@@ -17,7 +17,8 @@ describe('Header', () => {
       />,
     );
 
-    await user.click(screen.getByTestId('goto-activity-dashboard-btn'));
+    expect(screen.queryByTestId('goto-activity-dashboard-btn')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('nav-activity'));
     expect(onChangePage).toHaveBeenCalledWith('activity');
   });
 });

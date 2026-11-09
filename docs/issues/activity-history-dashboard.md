@@ -1,50 +1,60 @@
-# Atividade — Histórico + Dashboard (CR Web)
+# Dashboard de ações do CR Web
 
 ## Problema
 
-O que Caio (e os agentes) está fazendo já é registrado no GCH (`logs/YYYY-MM-DD.jsonl` via `log_activity`), mas isso só aparece via MCP. O CR Web é o cockpit diário e não mostra esse histórico.
+Quem usa o CR Web não tem visão agregada do que **já fez dentro do próprio app** (aprovar, devolver, flush, merge…). O histórico fica espalhado em ClickUp/GitLab.
 
 ## Persona
 
-Caio — Tech Lead Front-End. Quer, no mesmo app do CR:
+Revisor de code review (Caio). Quer, no CR Web:
 
-1. **Dashboard** do dia / janela recente (volume, tags, status, refs abertas).
-2. **Histórico** cronológico filtrável de tudo que entrou no activity log.
+1. **Dashboard** com estatísticas das próprias ações no app.
+2. **Histórico** das tarefas que manipulou por aqui.
 
 ## Requisitos
 
+### O que conta como ação
+
+Eventos de alto nível disparados pelo CR Web (não log GCH / não agentes):
+
+- `approve_mr`, `merge_mr`
+- `devolver`, `return_pipeline`, `return_conflict`
+- `flush_advance`, `flush_return`
+- `pipeline_retry`
+- (opcional de baixo nível só se não fizer parte de um fluxo composto)
+
 ### Dashboard
 
-- Cards: total na janela; por status (`started` / `completed` / `interrupted` / `blocked`).
-- Contagem de **task_refs abertas** (última entrada da ref ainda é `started`).
-- Breakdown por `tag` e por `agent`.
-- Janela padrão: **7 dias** (ajustável).
+- Total de ações na janela; ações hoje.
+- Breakdown por tipo de ação.
+- Quantidade de **tarefas distintas** tocadas.
+- Lista das tarefas manipuladas (última ação + contagem).
+- **Calendário diário** estilo GitHub (~53 semanas), com intensidade por volume e clique no dia para filtrar o feed.
 
 ### Histórico
 
 - Feed cronológico (mais recente primeiro).
-- Filtros: `days`, `tag`, `status`, `agent`, busca textual (`description` / `summary` / `task_ref`).
-- Detalhe expansível: `summary` + lista de `files`.
+- Filtros: janela (`days`), tipo de ação, busca (nome / id / detalhe).
+- Cada entrada: ação, task, MR (se houver), detalhe, horário.
 
 ### Fonte de dados
 
-- Somente leitura dos JSONL do GCH.
-- Diretório: `GCH_LOGS_DIR` ou fallbacks locais (`/mnt/c/Users/caiod/.global-context/logs`, `/home/caio/.global-context/logs`).
-- API: `GET /api/activity?days=&tag=&status=&agent=&q=` → `{ entries, stats, meta }`.
+- Persistência local JSONL (`.data/cr-actions.jsonl`), escrita pelo server do Vite.
+- `POST /api/cr-actions` — registra ação (cliente após mutation bem-sucedida).
+- `GET /api/cr-actions?days=&action=&q=` — lista + stats.
 
 ### Navegação
 
-- Troca entre **Code Review** e **Atividade** no header (hash `#/review` / `#/activity`).
+- Página `#/activity` (botão **Dashboard** / nav).
 
 ## Fora de escopo
 
-- Escrever/editar entradas pelo UI.
-- Mesclar histórico ClickUp/GitLab nesta entrega.
-- Autenticação (app local).
+- Log GCH / agentes.
+- Sync com histórico nativo do ClickUp.
+- Multi-usuário / auth.
 
 ## Critérios de aceite
 
-1. Com logs reais no disco, `/api/activity` devolve entradas e stats coerentes.
-2. Página Atividade mostra dashboard + feed filtrável.
-3. Navegação não quebra o dashboard de CR existente.
-4. `lint`, `tsc -b` e testes do recorte passam.
+1. Após aprovar/devolver/flush no CR, a ação aparece no histórico.
+2. Dashboard agrega por tipo e por tarefa.
+3. `lint`, `tsc -b` e testes do recorte passam.

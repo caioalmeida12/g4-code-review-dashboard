@@ -23,6 +23,7 @@ import {
   FLUSH_CHECKLIST_STATUS_LABEL,
   type FlushChecklistStatus,
 } from '../../utils/flushChecklistPreflight';
+import { logCrAction } from '../../utils/logCrAction';
 import { Zap, X, Loader2, CheckCircle2, Play, Layers, Clock, ShieldAlert } from 'lucide-react';
 
 interface FlushModalProps {
@@ -392,6 +393,13 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
         if (taskAdvanced && (!isMixed || hasBackEndOk)) {
           await updateStatusMutation.mutateAsync({ taskId: task.id, status: 'qa' });
+          await logCrAction({
+            action: 'flush_advance',
+            taskId: task.id,
+            taskCustomId: customId,
+            taskName: task.name,
+            detail: `Movida para QA (${mrs.length} MR(s))`,
+          });
           advancedCount++;
           newLogs.push({
             taskId: task.id,

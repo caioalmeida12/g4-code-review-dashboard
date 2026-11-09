@@ -1,8 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { logCrAction } from "../../utils/logCrAction";
 
 export interface ApproveMRParams {
   mrIid: number;
   projectPath?: string;
+  taskId?: string;
+  taskCustomId?: string;
+  taskName?: string;
 }
 
 export interface TagTaskParams {
@@ -19,7 +23,7 @@ export function useApproveMR() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ mrIid, projectPath }: ApproveMRParams) => {
+    mutationFn: async ({ mrIid, projectPath, taskId, taskCustomId, taskName }: ApproveMRParams) => {
       const url = projectPath
         ? `/api/gitlab/mrs/${mrIid}/approve?projectPath=${encodeURIComponent(projectPath)}`
         : `/api/gitlab/mrs/${mrIid}/approve`;
@@ -27,10 +31,20 @@ export function useApproveMR() {
         method: "POST",
       });
       if (!res.ok) throw new Error("Falha ao aprovar MR no GitLab");
-      return res.json();
+      const data = await res.json();
+      await logCrAction({
+        action: "approve_mr",
+        mrIid,
+        taskId,
+        taskCustomId,
+        taskName,
+        detail: projectPath,
+      });
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mrs"] });
+      queryClient.invalidateQueries({ queryKey: ["cr-actions"] });
     },
   });
 }
@@ -42,6 +56,8 @@ export interface MergeMRParams {
   taskTitle?: string;
   taskTags?: Array<string | { name?: string }>;
   taskId?: string;
+  taskCustomId?: string;
+  taskName?: string;
   proofAttested?: boolean;
 }
 
@@ -57,6 +73,8 @@ export function useMergeMR() {
       taskTitle,
       taskTags,
       taskId,
+      taskCustomId,
+      taskName,
       proofAttested,
     }: MergeMRParams) => {
       const res = await fetch(`/api/gitlab/mrs/${mrIid}/merge`, {
@@ -78,17 +96,28 @@ export function useMergeMR() {
       if (taskId) {
         await tagTaskMutation.mutateAsync({ taskId, tag: "cr-ok" });
       }
+      await logCrAction({
+        action: "merge_mr",
+        mrIid,
+        taskId,
+        taskCustomId,
+        taskName: taskName || taskTitle,
+        detail: squash === false ? "sem squash" : "squash",
+      });
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mrs"] });
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["cr-actions"] });
     },
   });
 }
 
 export interface ReturnWithReasonParams {
   taskId: string;
+  taskCustomId?: string;
+  taskName?: string;
   reasonId: import("../../utils/mergePolicy").ReturnReasonId;
   otherText?: string;
   /** MRs com target fora da política — entra no comentário de base errada. */
@@ -104,6 +133,8 @@ export function useReturnWithReason() {
   return useMutation({
     mutationFn: async ({
       taskId,
+      taskCustomId,
+      taskName,
       reasonId,
       otherText,
       wrongBases,
@@ -113,9 +144,17 @@ export function useReturnWithReason() {
       await tagTaskMutation.mutateAsync({ taskId, tag: "cr-corrigir" });
       await updateStatusMutation.mutateAsync({ taskId, status: "em correção" });
       await postCommentMutation.mutateAsync({ taskId, commentText });
+      await logCrAction({
+        action: "devolver",
+        taskId,
+        taskCustomId,
+        taskName,
+        detail: reasonId,
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["cr-actions"] });
     },
   });
 }
@@ -206,9 +245,13 @@ export function useReturnToCorrectionForPipeline() {
   return useMutation({
     mutationFn: async ({
       taskId,
+      taskCustomId,
+      taskName,
       comment,
     }: {
       taskId: string;
+      taskCustomId?: string;
+      taskName?: string;
       comment?: string;
     }) => {
       const commentText = comment || "Corrigir pipeline front-end";
@@ -218,9 +261,17 @@ export function useReturnToCorrectionForPipeline() {
       });
       await updateStatusMutation.mutateAsync({ taskId, status: "em correção" });
       await postCommentMutation.mutateAsync({ taskId, commentText });
+      await logCrAction({
+        action: "return_pipeline",
+        taskId,
+        taskCustomId,
+        taskName,
+        detail: commentText,
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["cr-actions"] });
     },
   });
 }
@@ -241,6 +292,8 @@ export function useReturnToCorrectionForConflict() {
   return useMutation({
     mutationFn: async ({
       taskId,
+      taskCustomId,
+      taskName,
       conflictingMRs,
       mrIid,
       mrTitle,
@@ -249,6 +302,8 @@ export function useReturnToCorrectionForConflict() {
       comment,
     }: {
       taskId: string;
+      taskCustomId?: string;
+      taskName?: string;
       conflictingMRs?: ConflictingMRInfo[];
       mrIid?: number;
       mrTitle?: string;
@@ -288,10 +343,19 @@ export function useReturnToCorrectionForConflict() {
           "A tarefa possui conflitos de merge nos Merge Requests. Favor resolver os conflitos para dar sequência ao Code Review.";
         await postCommentMutation.mutateAsync({ taskId, commentText });
       }
+      await logCrAction({
+        action: "return_conflict",
+        taskId,
+        taskCustomId,
+        taskName,
+        mrIid,
+        detail: items.map((i) => `!${i.mrIid}`).join(", ") || comment,
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
       queryClient.invalidateQueries({ queryKey: ["mrs"] });
+      queryClient.invalidateQueries({ queryKey: ["cr-actions"] });
     },
   });
 }
@@ -300,17 +364,39 @@ export function useRetryMRPipeline() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ mrIid, projectPath }: { mrIid: number; projectPath?: string }) => {
+    mutationFn: async ({
+      mrIid,
+      projectPath,
+      taskId,
+      taskCustomId,
+      taskName,
+    }: {
+      mrIid: number;
+      projectPath?: string;
+      taskId?: string;
+      taskCustomId?: string;
+      taskName?: string;
+    }) => {
       const query = projectPath ? `?projectPath=${encodeURIComponent(projectPath)}` : "";
       const res = await fetch(`/api/gitlab/mrs/${mrIid}/pipeline/retry${query}`, {
         method: "POST",
       });
       if (!res.ok) throw new Error("Falha ao acionar/reiniciar pipeline no GitLab");
-      return res.json();
+      const data = await res.json();
+      await logCrAction({
+        action: "pipeline_retry",
+        mrIid,
+        taskId,
+        taskCustomId,
+        taskName,
+        detail: projectPath,
+      });
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mrs"] });
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["cr-actions"] });
     },
   });
 }

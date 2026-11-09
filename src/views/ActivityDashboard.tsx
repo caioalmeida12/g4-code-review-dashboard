@@ -1,30 +1,46 @@
 import React, { useMemo, useState } from 'react';
-import { History, RefreshCw, Loader2, GitPullRequest } from 'lucide-react';
+import { LayoutDashboard, RefreshCw, Loader2 } from 'lucide-react';
 import { ActivityStatsCards } from '../components/activity/ActivityStatsCards';
 import { ActivityFiltersBar } from '../components/activity/ActivityFilters';
 import { ActivityFeed } from '../components/activity/ActivityFeed';
+import { ActivityCalendar } from '../components/activity/ActivityCalendar';
 import { AppNav } from '../components/layout/AppNav';
-import { useActivity } from '../hooks/entities/useActivity';
+import { useCrActionsHistory } from '../hooks/entities/useCrActionsHistory';
 import type { AppPage } from '../hooks/useAppPage';
-import type { ActivityFilters } from '../types/activity';
+import type { CrActionFilters, CrActionType } from '../types/crAction';
+import { buildCrActionStats } from '../utils/crActionStats';
 
 interface ActivityDashboardProps {
   page: AppPage;
   onChangePage: (page: AppPage) => void;
 }
 
-export const ActivityDashboard: React.FC<ActivityDashboardProps> = ({ page, onChangePage }) => {
-  const [filters, setFilters] = useState<ActivityFilters>({ days: 7, tag: '', status: '', agent: '', q: '' });
-  const { entries, stats, meta, isLoading, isFetching, isError, error, refetch } = useActivity(filters);
+const CALENDAR_DAYS = 365;
 
-  const availableTags = useMemo(
-    () => Object.keys(stats?.byTag || {}).sort((a, b) => a.localeCompare(b)),
+export const ActivityDashboard: React.FC<ActivityDashboardProps> = ({ page, onChangePage }) => {
+  const [filters, setFilters] = useState<CrActionFilters>({
+    days: CALENDAR_DAYS,
+    action: '',
+    q: '',
+  });
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const { entries, stats, meta, isLoading, isFetching, isError, error, refetch } =
+    useCrActionsHistory(filters);
+
+  const availableActions = useMemo(
+    () => Object.keys(stats?.byAction || {}).sort() as CrActionType[],
     [stats],
   );
-  const availableAgents = useMemo(
-    () => Object.keys(stats?.byAgent || {}).sort((a, b) => a.localeCompare(b)),
-    [stats],
-  );
+
+  const feedEntries = useMemo(() => {
+    if (!selectedDate) return entries;
+    return entries.filter((entry) => entry.timestamp.slice(0, 10) === selectedDate);
+  }, [entries, selectedDate]);
+
+  const feedStats = useMemo(() => {
+    if (!selectedDate) return stats;
+    return buildCrActionStats(feedEntries, selectedDate);
+  }, [selectedDate, stats, feedEntries]);
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100" data-testid="activity-page">
@@ -35,13 +51,15 @@ export const ActivityDashboard: React.FC<ActivityDashboardProps> = ({ page, onCh
 
         <div className="flex items-center gap-4">
           <div className="rounded-lg border border-violet-500/30 bg-violet-600/20 p-2 text-violet-300">
-            <History className="h-5 w-5" />
+            <LayoutDashboard className="h-5 w-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-bold tracking-tight text-slate-100">Atividade</h1>
+              <h1 className="text-base font-bold tracking-tight text-slate-100">
+                Dashboard de ações
+              </h1>
               <span className="rounded-full border border-violet-800 bg-violet-950 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-300">
-                GCH LOG
+                CR WEB
               </span>
               {isFetching && (
                 <span className="hidden items-center gap-1 rounded-full border border-blue-500/20 bg-blue-500/10 px-2 py-0.5 text-[10px] font-medium text-blue-300 animate-pulse md:inline-flex">
@@ -51,7 +69,7 @@ export const ActivityDashboard: React.FC<ActivityDashboardProps> = ({ page, onCh
               )}
             </div>
             <p className="text-xs text-slate-400">
-              Histórico e dashboard do que você e os agentes estão fazendo
+              Histórico e estatísticas do que você fez neste app
               {meta ? ` · ${meta.from} → ${meta.to}` : ''}
             </p>
           </div>
@@ -59,16 +77,6 @@ export const ActivityDashboard: React.FC<ActivityDashboardProps> = ({ page, onCh
 
         <div className="flex items-center gap-3">
           <AppNav page={page} onChange={onChangePage} />
-          <button
-            type="button"
-            onClick={() => onChangePage('review')}
-            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-blue-600/20 transition-all hover:bg-blue-500"
-            title="Voltar para o Code Review"
-            data-testid="goto-code-review-btn"
-          >
-            <GitPullRequest className="h-3.5 w-3.5" />
-            <span>Code Review</span>
-          </button>
           <button
             type="button"
             onClick={() => refetch()}
@@ -87,25 +95,40 @@ export const ActivityDashboard: React.FC<ActivityDashboardProps> = ({ page, onCh
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-4 sm:px-6">
         {isError ? (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-            {(error as Error)?.message || 'Falha ao carregar atividade'}
+            {(error as Error)?.message || 'Falha ao carregar histórico de ações'}
           </div>
         ) : null}
 
-        <ActivityStatsCards stats={stats} days={filters.days || 7} />
+        <ActivityCalendar
+          entries={entries}
+          weeks={53}
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+        />
+
+        <ActivityStatsCards
+          stats={feedStats}
+          days={selectedDate ? 1 : filters.days || CALENDAR_DAYS}
+        />
 
         <ActivityFiltersBar
           value={filters}
-          onChange={setFilters}
-          availableTags={availableTags}
-          availableAgents={availableAgents}
+          onChange={(next) => {
+            setSelectedDate(null);
+            setFilters(next);
+          }}
+          availableActions={availableActions}
         />
 
         <section className="space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-200">Histórico</h2>
-            <span className="text-xs text-slate-500">{entries.length} entradas</span>
+            <h2 className="text-sm font-semibold text-slate-200">
+              Histórico de ações
+              {selectedDate ? ` · ${selectedDate}` : ''}
+            </h2>
+            <span className="text-xs text-slate-500">{feedEntries.length} entradas</span>
           </div>
-          <ActivityFeed entries={entries} isLoading={isLoading} />
+          <ActivityFeed entries={feedEntries} isLoading={isLoading} />
         </section>
       </main>
     </div>

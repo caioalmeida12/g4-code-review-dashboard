@@ -1,9 +1,9 @@
 import { http, HttpResponse } from 'msw';
 import { mockClickUpTasks } from './mockTasks';
 import { mockGitLabMRs, mockMRDiffs, mockMRPipelines } from './mockMRs';
-import { mockActivityResponse } from './mockActivity';
-import type { ActivityEntry, ActivityStatus } from '../../types/activity';
-import { buildActivityStats, filterActivityEntries } from '../../utils/activityStats';
+import { mockCrActionsResponse } from './mockActivity';
+import type { CrActionType } from '../../types/crAction';
+import { buildCrActionStats, filterCrActions } from '../../utils/crActionStats';
 
 const mockViewedFilesStore = new Map<number, Set<string>>();
 
@@ -12,26 +12,37 @@ export function clearMockViewedFilesStore(): void {
 }
 
 export const handlers = [
-  http.get('*/api/activity', ({ request }) => {
+  http.get('*/api/cr-actions', ({ request }) => {
     const url = new URL(request.url);
     const filters = {
       days: Number(url.searchParams.get('days') || 7),
-      tag: url.searchParams.get('tag') || '',
-      status: (url.searchParams.get('status') || '') as ActivityStatus | '',
-      agent: url.searchParams.get('agent') || '',
+      action: (url.searchParams.get('action') || '') as CrActionType | '',
       q: url.searchParams.get('q') || '',
     };
-    const entries = filterActivityEntries(
-      mockActivityResponse.entries as ActivityEntry[],
+    const entries = filterCrActions(
+      mockCrActionsResponse.entries,
       filters,
+      new Date('2026-11-09T18:00:00.000Z'),
     );
     return HttpResponse.json({
-      ...mockActivityResponse,
+      ...mockCrActionsResponse,
       entries,
-      stats: buildActivityStats(entries, '2026-11-09'),
+      stats: buildCrActionStats(entries, '2026-11-09'),
       meta: {
-        ...mockActivityResponse.meta,
+        ...mockCrActionsResponse.meta,
         days: filters.days || 7,
+      },
+    });
+  }),
+
+  http.post('*/api/cr-actions', async ({ request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json({
+      success: true,
+      entry: {
+        id: 'mock-new',
+        timestamp: '2026-11-09T18:00:00.000Z',
+        ...body,
       },
     });
   }),
