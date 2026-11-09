@@ -8,6 +8,17 @@ import {
   type ClickUpAttachmentAuthz,
 } from '../utils/clickupComments.js';
 
+/** Espelho de taskChangeSize — autocontido para o tsconfig nodenext do Vite. */
+export function getDiffLineChangeSize(stats: {
+  additions?: number | null;
+  deletions?: number | null;
+} | null | undefined): number {
+  if (!stats) return 0;
+  const additions = Number(stats.additions) || 0;
+  const deletions = Number(stats.deletions) || 0;
+  return Math.max(0, additions) + Math.max(0, deletions);
+}
+
 /** Helpers de merge (modelo novo) — autocontidos para o tsconfig nodenext do Vite. */
 
 const PROTECTED_BRANCHES = ['main', 'develop', 'pre-release', 'release', 'lts', 'legacy'];
@@ -333,7 +344,11 @@ export function parseProjectAndIid(url: string | any): { projectPath: string; re
   return null;
 }
 
-function getDiffStats(changes: { changes?: any[] } | null): { filesCount: number; additions: number; deletions: number } {
+export function getDiffStats(changes: { changes?: any[] } | null): {
+  filesCount: number;
+  additions: number;
+  deletions: number;
+} {
   let additions = 0;
   let deletions = 0;
   if (changes && changes.changes && Array.isArray(changes.changes)) {
@@ -441,6 +456,10 @@ export const mrViewedFilesStore = new Map<string, Set<string>>();
 
 export const GITLAB_MR_CACHE_TTL = 30 * 1000;
 export const gitlabMrCache = new Map<string, { timestamp: number; data: any }>();
+export const gitlabMrDiffStatsCache = new Map<
+  string,
+  { timestamp: number; data: { filesCount: number; additions: number; deletions: number } }
+>();
 
 export function getCachedGitLabMrDetails(projectPath: string, mrIid: string): Promise<any> {
   const cacheKey = `${projectPath}:${mrIid}`;
@@ -458,6 +477,32 @@ export function getCachedGitLabMrDetails(projectPath: string, mrIid: string): Pr
     .catch(() => null);
 }
 
+/** Stats de linhas via /changes — cacheado para não martelar a listagem. */
+export async function getCachedGitLabMrDiffStats(
+  projectPath: string,
+  mrIid: string,
+): Promise<{ filesCount: number; additions: number; deletions: number }> {
+  const cacheKey = `${projectPath}:${mrIid}`;
+  const cached = gitlabMrDiffStatsCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < GITLAB_MR_CACHE_TTL) {
+    return cached.data;
+  }
+
+  const encodedPath = encodeURIComponent(projectPath);
+  const mrChanges = await gitlabRequest(
+    `/projects/${encodedPath}/merge_requests/${mrIid}/changes?access_raw_diffs=true`,
+    'GET',
+    null,
+    3000,
+  ).catch(() => null);
+
+  const stats = getDiffStats(mrChanges);
+  if (mrChanges) {
+    gitlabMrDiffStatsCache.set(cacheKey, { timestamp: Date.now(), data: stats });
+  }
+  return stats;
+}
+
 export function invalidateGitLabMrCache(mrIid?: string | number): void {
   if (mrIid) {
     const target = String(mrIid);
@@ -466,8 +511,14 @@ export function invalidateGitLabMrCache(mrIid?: string | number): void {
         gitlabMrCache.delete(key);
       }
     }
+    for (const key of gitlabMrDiffStatsCache.keys()) {
+      if (key.endsWith(`:${target}`)) {
+        gitlabMrDiffStatsCache.delete(key);
+      }
+    }
   } else {
     gitlabMrCache.clear();
+    gitlabMrDiffStatsCache.clear();
   }
 }
 
@@ -874,6 +925,8 @@ export function crDevServerPlugin(): PluginOption {
               let hasPipelineFailure = false;
               let hasPipelineRunning = false;
               const openMrs: any[] = [];
+              let changeSize = 0;
+              let filesChanged = 0;
 
               if (analysis.mrs && analysis.mrs.length > 0) {
                 await Promise.all(
@@ -888,6 +941,9 @@ export function crDevServerPlugin(): PluginOption {
                     }
 
                     openMrs.push(mr);
+                    const diffStats = await getCachedGitLabMrDiffStats(rawProjectPath, parsed.mrIid);
+                    changeSize += getDiffLineChangeSize(diffStats);
+                    filesChanged += Number(diffStats.filesCount) || 0;
 
                     if (mrDetails) {
                       const isConflict =
@@ -935,6 +991,8 @@ export function crDevServerPlugin(): PluginOption {
                 has_conflicts: hasConflicts,
                 has_pipeline_failure: hasPipelineFailure,
                 has_pipeline_running: hasPipelineRunning,
+                change_size: changeSize > 0 ? changeSize : undefined,
+                files_changed: filesChanged > 0 ? filesChanged : undefined,
               };
             });
 

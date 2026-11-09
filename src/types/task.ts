@@ -39,6 +39,10 @@ export interface ClickUpTask {
   has_conflicts?: boolean;
   has_pipeline_failure?: boolean;
   has_pipeline_running?: boolean;
+  /** Soma de linhas modificadas (additions + deletions) das MRs abertas. */
+  change_size?: number;
+  /** Soma de arquivos alterados (mudanças) das MRs abertas. */
+  files_changed?: number;
 }
 
 export interface TaskFilterParams {

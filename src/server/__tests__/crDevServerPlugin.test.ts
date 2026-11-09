@@ -12,6 +12,8 @@ import {
   resolveClickUpTasksListFailure,
   isOpenMergeRequestState,
   shouldKeepScannedMr,
+  getDiffLineChangeSize,
+  getDiffStats,
 } from '../crDevServerPlugin';
 
 describe('crDevServerPlugin - MR and Comment Detection', () => {
@@ -439,6 +441,29 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
           projectPath: 'desenvolvimento/flex-platform',
         }).squash,
       ).toBe(false);
+    });
+  });
+
+  describe('change_size a partir de linhas do diff', () => {
+    it('conta additions + deletions no patch e soma para a task', () => {
+      const stats = getDiffStats({
+        changes: [
+          {
+            diff: [
+              '--- a/a.ts',
+              '+++ b/a.ts',
+              '@@ -1,2 +1,3 @@',
+              ' unchanged',
+              '-old',
+              '+new',
+              '+extra',
+            ].join('\n'),
+          },
+        ],
+      });
+      expect(stats).toEqual({ filesCount: 1, additions: 2, deletions: 1 });
+      expect(getDiffLineChangeSize(stats)).toBe(3);
+      expect(getDiffLineChangeSize({ additions: 10, deletions: 4 })).toBe(14);
     });
   });
 });

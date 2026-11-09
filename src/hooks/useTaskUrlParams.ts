@@ -28,6 +28,11 @@ export const useTaskUrlParams = () => {
     parseAsBoolean.withDefault(false)
   );
 
+  const [sortBySize, setSortBySize] = useQueryState(
+    'sortBySize',
+    parseAsBoolean.withDefault(false)
+  );
+
   return {
     status,
     setStatus,
@@ -39,5 +44,7 @@ export const useTaskUrlParams = () => {
     setMrId,
     groupBy,
     setGroupBy,
+    sortBySize,
+    setSortBySize,
   };
 };

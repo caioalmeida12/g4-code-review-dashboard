@@ -31,6 +31,8 @@ export const mockClickUpTasks: ClickUpTask[] = [
     ],
     url: 'https://app.clickup.com/t/task-1',
     mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/101'],
+    change_size: 2,
+    files_changed: 1,
   },
   {
     id: 'task-legacy-fe',
@@ -62,6 +64,8 @@ export const mockClickUpTasks: ClickUpTask[] = [
     url: 'https://app.clickup.com/t/task-legacy-fe',
     mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/101'],
     has_front_ok: true,
+    change_size: 8,
+    files_changed: 3,
   },
   {
     id: 'task-2',
@@ -94,6 +98,8 @@ export const mockClickUpTasks: ClickUpTask[] = [
     url: 'https://app.clickup.com/t/task-2',
     mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/102'],
     has_pipeline_failure: true,
+    change_size: 15,
+    files_changed: 4,
   },
   {
     id: 'task-3',
@@ -117,5 +123,7 @@ export const mockClickUpTasks: ClickUpTask[] = [
     url: 'https://app.clickup.com/t/task-3',
     mr_urls: ['https://gitlab.g4.com/front/flex-case-front-end/-/merge_requests/103'],
     has_conflicts: true,
+    change_size: 25,
+    files_changed: 6,
   },
 ];

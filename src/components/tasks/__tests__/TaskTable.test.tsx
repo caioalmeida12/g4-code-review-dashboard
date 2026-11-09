@@ -81,4 +81,26 @@ describe('TaskTable Component (Tracer Bullet)', () => {
     // task-2 possui falha na pipeline
     expect(screen.getByTestId('pipeline-failed-badge-task-2')).toBeInTheDocument();
   });
+
+  it('deve ordenar as tarefas menores primeiro quando sortBySize está ativo', async () => {
+    const Wrapper = createTestWrapper('?status=code-review&sortBySize=true');
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('sort-by-size-btn')).toHaveTextContent(/Menores \(Ativo\)/i);
+    expect(screen.getByTestId('files-changed-badge-task-1')).toHaveTextContent('1 mudança');
+    expect(screen.getByTestId('change-size-badge-task-1')).toHaveTextContent('2 linhas');
+    expect(screen.getByTestId('files-changed-badge-task-3')).toHaveTextContent('6 mudanças');
+    expect(screen.getByTestId('change-size-badge-task-3')).toHaveTextContent('25 linhas');
+
+    const rows = screen.getAllByTestId(/^task-row-/);
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
+      'task-row-task-1',
+      'task-row-task-legacy-fe',
+      'task-row-task-3',
+    ]);
+  });
 });
