@@ -1,5 +1,5 @@
 import React from 'react';
-import { GitPullRequest, History } from 'lucide-react';
+import { GitPullRequest, LayoutDashboard } from 'lucide-react';
 import type { AppPage } from '../../hooks/useAppPage';
 
 interface AppNavProps {
@@ -16,8 +16,8 @@ export const AppNav: React.FC<AppNavProps> = ({ page, onChange }) => {
     },
     {
       id: 'activity',
-      label: 'Atividade',
-      icon: <History className="w-3.5 h-3.5" />,
+      label: 'Dashboard',
+      icon: <LayoutDashboard className="w-3.5 h-3.5" />,
     },
   ];
 

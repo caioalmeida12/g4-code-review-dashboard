@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { History, RefreshCw, Loader2 } from 'lucide-react';
+import { History, RefreshCw, Loader2, GitPullRequest } from 'lucide-react';
 import { ActivityStatsCards } from '../components/activity/ActivityStatsCards';
 import { ActivityFiltersBar } from '../components/activity/ActivityFilters';
 import { ActivityFeed } from '../components/activity/ActivityFeed';
@@ -59,6 +59,16 @@ export const ActivityDashboard: React.FC<ActivityDashboardProps> = ({ page, onCh
 
         <div className="flex items-center gap-3">
           <AppNav page={page} onChange={onChangePage} />
+          <button
+            type="button"
+            onClick={() => onChangePage('review')}
+            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-blue-600/20 transition-all hover:bg-blue-500"
+            title="Voltar para o Code Review"
+            data-testid="goto-code-review-btn"
+          >
+            <GitPullRequest className="h-3.5 w-3.5" />
+            <span>Code Review</span>
+          </button>
           <button
             type="button"
             onClick={() => refetch()}
