@@ -1,9 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import type {
+  CrActionAppTouch,
+  CrActionChangeSize,
   CrActionEntry,
   CrActionFilters,
   CrActionInput,
+  CrActionMetadata,
   CrActionResponse,
   CrActionType,
 } from '../types/crAction.js';
@@ -27,6 +30,21 @@ const ACTION_TYPES: CrActionType[] = [
   'comment',
 ];
 
+const STRING_FIELDS = [
+  'taskId',
+  'taskCustomId',
+  'taskName',
+  'clickupUrl',
+  'mrUrl',
+  'projectPath',
+  'projectName',
+  'sourceBranch',
+  'targetBranch',
+  'pipelineStatus',
+  'reasonId',
+  'detail',
+] as const satisfies ReadonlyArray<keyof CrActionMetadata>;
+
 export function resolveCrActionsStorePath(
   cwd: string = process.cwd(),
   env: NodeJS.ProcessEnv = process.env,
@@ -47,6 +65,83 @@ function isActionType(value: unknown): value is CrActionType {
   return typeof value === 'string' && ACTION_TYPES.includes(value as CrActionType);
 }
 
+function parseChangeSize(value: unknown): CrActionChangeSize | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const size = value as Record<string, unknown>;
+  if (
+    typeof size.files !== 'number' ||
+    typeof size.additions !== 'number' ||
+    typeof size.deletions !== 'number'
+  ) {
+    return undefined;
+  }
+  return {
+    files: size.files,
+    additions: size.additions,
+    deletions: size.deletions,
+  };
+}
+
+function parseAppsTouched(value: unknown): CrActionAppTouch[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const apps: CrActionAppTouch[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    if (
+      typeof row.app !== 'string' ||
+      typeof row.files !== 'number' ||
+      typeof row.additions !== 'number' ||
+      typeof row.deletions !== 'number'
+    ) {
+      continue;
+    }
+    apps.push({
+      app: row.app,
+      files: row.files,
+      additions: row.additions,
+      deletions: row.deletions,
+    });
+  }
+  return apps.length > 0 ? apps : undefined;
+}
+
+function parseTagsApplied(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const tags = value.filter((tag): tag is string => typeof tag === 'string');
+  return tags.length > 0 ? tags : undefined;
+}
+
+/** Extrai metadata tipada de um objeto solto (input ou linha JSONL). */
+export function pickCrActionMetadata(source: Record<string, unknown>): CrActionMetadata {
+  const meta: CrActionMetadata = {};
+
+  for (const field of STRING_FIELDS) {
+    const value = source[field];
+    if (typeof value === 'string' && value) {
+      meta[field] = value;
+    }
+  }
+
+  if (typeof source.mrIid === 'number') meta.mrIid = source.mrIid;
+  if (typeof source.squash === 'boolean') meta.squash = source.squash;
+
+  const changeSize = parseChangeSize(source.changeSize);
+  if (changeSize) meta.changeSize = changeSize;
+
+  const appsTouched = parseAppsTouched(source.appsTouched);
+  if (appsTouched) meta.appsTouched = appsTouched;
+
+  const tagsApplied = parseTagsApplied(source.tagsApplied);
+  if (tagsApplied) meta.tagsApplied = tagsApplied;
+
+  if (source.raw && typeof source.raw === 'object' && !Array.isArray(source.raw)) {
+    meta.raw = source.raw as Record<string, unknown>;
+  }
+
+  return meta;
+}
+
 export function parseCrActionLine(line: string): CrActionEntry | null {
   const trimmed = line.trim();
   if (!trimmed) return null;
@@ -62,13 +157,7 @@ export function parseCrActionLine(line: string): CrActionEntry | null {
       id,
       timestamp: parsed.timestamp,
       action: parsed.action,
-      ...(typeof parsed.taskId === 'string' ? { taskId: parsed.taskId } : {}),
-      ...(typeof parsed.taskCustomId === 'string'
-        ? { taskCustomId: parsed.taskCustomId }
-        : {}),
-      ...(typeof parsed.taskName === 'string' ? { taskName: parsed.taskName } : {}),
-      ...(typeof parsed.mrIid === 'number' ? { mrIid: parsed.mrIid } : {}),
-      ...(typeof parsed.detail === 'string' ? { detail: parsed.detail } : {}),
+      ...pickCrActionMetadata(parsed),
     };
   } catch {
     return null;
@@ -96,11 +185,7 @@ export function appendCrAction(
     id: `${now.toISOString()}-${Math.random().toString(36).slice(2, 8)}`,
     timestamp: input.timestamp || now.toISOString(),
     action: input.action,
-    ...(input.taskId ? { taskId: input.taskId } : {}),
-    ...(input.taskCustomId ? { taskCustomId: input.taskCustomId } : {}),
-    ...(input.taskName ? { taskName: input.taskName } : {}),
-    ...(typeof input.mrIid === 'number' ? { mrIid: input.mrIid } : {}),
-    ...(input.detail ? { detail: input.detail } : {}),
+    ...pickCrActionMetadata(input as unknown as Record<string, unknown>),
   };
 
   ensureDir(storePath);

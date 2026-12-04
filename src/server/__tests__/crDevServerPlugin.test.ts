@@ -14,6 +14,7 @@ import {
   shouldKeepScannedMr,
   getDiffLineChangeSize,
   getDiffStats,
+  buildGitlabProjectMrApiPath,
 } from '../crDevServerPlugin';
 
 describe('crDevServerPlugin - MR and Comment Detection', () => {
@@ -322,6 +323,17 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
     });
   });
 
+  describe('buildGitlabProjectMrApiPath', () => {
+    it('encodeia group/project para a API do GitLab (evita 404 e contador fantasma)', () => {
+      expect(buildGitlabProjectMrApiPath('desenvolvimento/flex-platform', '133')).toBe(
+        '/projects/desenvolvimento%2Fflex-platform/merge_requests/133',
+      );
+      expect(buildGitlabProjectMrApiPath('desenvolvimento/flex-portal-chat-ts', 1554)).toBe(
+        '/projects/desenvolvimento%2Fflex-portal-chat-ts/merge_requests/1554',
+      );
+    });
+  });
+
   describe('merge enrichment / gates (modelo novo)', () => {
     it('conta discussions não resolvidas', () => {
       expect(countUnresolvedDiscussions([])).toBe(0);
@@ -359,11 +371,12 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         synced: true,
         discussionsResolved: true,
         proofAttested: true,
+        projectPath: 'desenvolvimento/flex-platform',
       });
       expect(ok.ok).toBe(true);
       expect(ok.squash).toBe(true);
 
-      const blocked = validateNewModelMergeGates({
+      const blockedLegacySeparate = validateNewModelMergeGates({
         taskTags: ['cr-front-end-ok'],
         taskTitle: '[Homologação em Massa 26.9] fix',
         targetBranch: 'pre-release',
@@ -372,8 +385,24 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         synced: true,
         discussionsResolved: true,
         proofAttested: true,
+        projectPath: 'desenvolvimento/flex-desk',
       });
-      expect(blocked.ok).toBe(false);
+      expect(blockedLegacySeparate.ok).toBe(false);
+      expect(blockedLegacySeparate.error).toMatch(/só aprovar/i);
+
+      const blockedNewModelSeparate = validateNewModelMergeGates({
+        taskTags: ['cr-ok'],
+        taskTitle: 'NOV000-[Antecipar 26.6] busca lista',
+        targetBranch: 'julho-26',
+        sourceBranch: 'fix/busca-campo-lista-protocolo-julho-26',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+        projectPath: 'desenvolvimento/flex-desk',
+      });
+      expect(blockedNewModelSeparate.ok).toBe(false);
+      expect(blockedNewModelSeparate.error).toMatch(/só aprovar/i);
 
       const flexLegacyTags = validateNewModelMergeGates({
         taskTags: ['cr-front-end-ok'],
@@ -397,8 +426,23 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         synced: true,
         discussionsResolved: true,
         proofAttested: true,
+        projectPath: 'desenvolvimento/flex-platform',
       });
       expect(wrongBase.ok).toBe(false);
+
+      const revertToDevelop = validateNewModelMergeGates({
+        taskTags: [],
+        taskTitle: '[Homologação em Massa 26.9] contador Kanban',
+        targetBranch: 'develop',
+        sourceBranch: 'fix/17tmpu8jguu-revert-contador-kanban-develop',
+        mrTitle: 'revert: remove contador Kanban indevido do develop (Homologação em Massa)',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+        projectPath: 'desenvolvimento/flex-platform',
+      });
+      expect(revertToDevelop.ok).toBe(true);
 
       const noProof = validateNewModelMergeGates({
         taskTags: [],
@@ -408,9 +452,41 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
         pipelineStatus: 'success',
         synced: true,
         discussionsResolved: true,
+        projectPath: 'desenvolvimento/flex-platform',
       });
       expect(noProof.ok).toBe(false);
       expect(noProof.error).toMatch(/prova de comportamento não atestada/i);
+
+      const base = {
+        taskTags: [] as string[],
+        sourceBranch: 'fix/x',
+        pipelineStatus: 'success',
+        synced: true,
+        discussionsResolved: true,
+        proofAttested: true,
+        projectPath: 'desenvolvimento/flex-platform',
+      };
+      expect(
+        validateNewModelMergeGates({ ...base, taskTitle: '[Antecipar 26.9] fix', targetBranch: 'release' }).ok,
+      ).toBe(true);
+      expect(
+        validateNewModelMergeGates({ ...base, taskTitle: '[Antecipar 26.9] fix', targetBranch: 'pre-release' }).ok,
+      ).toBe(false);
+      expect(
+        validateNewModelMergeGates({ ...base, taskTitle: '[Homologação produção] fix', targetBranch: 'pre-release' }).ok,
+      ).toBe(true);
+      expect(
+        validateNewModelMergeGates({ ...base, taskTitle: '[Homologação produção] fix', targetBranch: 'develop' }).ok,
+      ).toBe(false);
+      expect(
+        validateNewModelMergeGates({ ...base, taskTitle: '[Pre-release] bug', targetBranch: 'pre-release' }).ok,
+      ).toBe(true);
+      expect(
+        validateNewModelMergeGates({ ...base, taskTitle: '[Develop] bug', targetBranch: 'develop' }).ok,
+      ).toBe(true);
+      expect(
+        validateNewModelMergeGates({ ...base, taskTitle: '[Develop] bug', targetBranch: 'pre-release' }).ok,
+      ).toBe(false);
     });
 
     it('squash em feature→protected e sem squash entre protected', () => {

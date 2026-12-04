@@ -11,24 +11,49 @@ export type CrActionType =
   | 'tag'
   | 'comment';
 
-export interface CrActionEntry {
+export interface CrActionChangeSize {
+  files: number;
+  additions: number;
+  deletions: number;
+}
+
+export interface CrActionAppTouch {
+  app: string;
+  files: number;
+  additions: number;
+  deletions: number;
+}
+
+/** Campos opcionais gravados no evento (best-effort; backward-compatible). */
+export interface CrActionMetadata {
+  taskId?: string;
+  taskCustomId?: string;
+  taskName?: string;
+  clickupUrl?: string;
+  mrIid?: number;
+  mrUrl?: string;
+  projectPath?: string;
+  projectName?: string;
+  sourceBranch?: string;
+  targetBranch?: string;
+  pipelineStatus?: string;
+  reasonId?: string;
+  tagsApplied?: string[];
+  squash?: boolean;
+  changeSize?: CrActionChangeSize;
+  appsTouched?: CrActionAppTouch[];
+  detail?: string;
+  raw?: Record<string, unknown>;
+}
+
+export interface CrActionEntry extends CrActionMetadata {
   id: string;
   timestamp: string;
   action: CrActionType;
-  taskId?: string;
-  taskCustomId?: string;
-  taskName?: string;
-  mrIid?: number;
-  detail?: string;
 }
 
-export interface CrActionInput {
+export interface CrActionInput extends CrActionMetadata {
   action: CrActionType;
-  taskId?: string;
-  taskCustomId?: string;
-  taskName?: string;
-  mrIid?: number;
-  detail?: string;
   timestamp?: string;
 }
 

@@ -33,19 +33,19 @@ export interface ReturnReason {
 export const RETURN_REASONS: ReturnReason[] = [
   {
     id: 'homolog_wrong_base',
-    label: 'Base errada (Homologação em Massa fora de pre-release)',
+    label: 'Base errada (Homologação / [Pre-release] fora de pre-release)',
   },
   {
     id: 'feature_on_pre_release',
-    label: 'Base errada (Sprint em pre-release)',
+    label: 'Base errada (Sprint / [Develop] em pre-release)',
   },
   {
     id: 'feature_wrong_base',
-    label: 'Base errada (Sprint fora de develop — migrar main/master)',
+    label: 'Base errada (Sprint / [Develop] fora de develop — migrar main/master)',
   },
   {
     id: 'antecipar_wrong_base',
-    label: 'Base errada (Antecipar fora do mapa 26.6/26.7)',
+    label: 'Base errada (Antecipar fora do mapa 26.6/26.7/26.9)',
   },
   {
     id: 'mr_not_synced',
@@ -89,9 +89,14 @@ export interface MergeGateInput {
   proofAttested?: boolean;
 }
 
+export const REPOS_SEPARADOS_APPROVE_ONLY_REASON =
+  'Repos separados: só aprovar; QA mergeia';
+
 export interface MergeGateResult {
   allowed: boolean;
   reason: string | null;
+  /** Modelo novo em repo separado: CR aprova e avança QA; não mergeia. */
+  approveOnly?: boolean;
 }
 
 export function canMergeNewModel(input: MergeGateInput): MergeGateResult {
@@ -164,25 +169,25 @@ export function buildReturnComment(
   if (reasonId === 'homolog_wrong_base') {
     lines.push(
       '',
-      'Homologação em Massa deve mirar `pre-release` no flex-platform. Ajuste a base (dev dono da task) e reabra/atualize o MR.',
+      'Homologação em Massa, Homologação Produção e `[Pre-release]` devem mirar `pre-release` no flex-platform. Ajuste a base (dev dono da task) e reabra/atualize o MR.',
     );
   }
   if (reasonId === 'feature_on_pre_release') {
     lines.push(
       '',
-      'Sprint/genérico deve mirar `develop`, não `pre-release`.',
+      'Sprint/genérico e `[Develop]` devem mirar `develop`, não `pre-release`.',
     );
   }
   if (reasonId === 'feature_wrong_base') {
     lines.push(
       '',
-      'Sprint no flex-platform deve mirar `develop`. Migre MRs em `main`/`master` (ou mensais indevidos) para `develop`. Antecipar usa linhas mensais só quando o título tem `[Antecipar 26.6]` / `[Antecipar 26.7]`.',
+      'Sprint e `[Develop]` no flex-platform devem mirar `develop`. Migre MRs em `main`/`master` (ou mensais indevidos) para `develop`. Antecipar usa linhas mensais/`release` só quando o título tem `[Antecipar 26.6]`, `[Antecipar 26.7]` ou `[Antecipar 26.9]`.',
     );
   }
   if (reasonId === 'antecipar_wrong_base') {
     lines.push(
       '',
-      'Antecipar 26.6 → `junho-26` + `julho-26` + `pre-release`. Antecipar 26.7 → `julho-26` + `pre-release`. Ajuste a base (dev dono).',
+      'Antecipar 26.6 (encerrando) → `junho-26` + `julho-26` + `release`. Antecipar 26.7 → `julho-26` + `release`. Antecipar 26.9 → `release`. Ajuste a base (dev dono).',
     );
   }
   if (reasonId === 'mr_not_synced') {

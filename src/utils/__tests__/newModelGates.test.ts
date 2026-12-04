@@ -27,7 +27,7 @@ describe('evaluateTaskMergeReadiness', () => {
   it('habilita merge no modelo novo com gates ok e prova atestada', () => {
     const result = evaluateTaskMergeReadiness(
       { name: '[Homologação em Massa 26.9] fix', tags: [] },
-      [makeMr()],
+      [makeMr({ project_path: 'desenvolvimento/flex-platform' })],
       null,
       true,
     );
@@ -40,12 +40,34 @@ describe('evaluateTaskMergeReadiness', () => {
     expect(
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [] },
-        [makeMr()],
+        [makeMr({ project_path: 'desenvolvimento/flex-platform' })],
       ).gate.allowed,
     ).toBe(false);
   });
 
-  it('bloqueia legado (repo separado) e base errada', () => {
+  it('repo separado no modelo novo: só aprovar (não mergear)', () => {
+    const result = evaluateTaskMergeReadiness(
+      {
+        name: 'NOV000-[Antecipar 26.6] busca lista',
+        tags: [{ name: 'cr-ok', tag_fg: '', tag_bg: '' }],
+      },
+      [
+        makeMr({
+          project_path: 'desenvolvimento/flex-desk',
+          target_branch: 'julho-26',
+          source_branch: 'fix/busca-campo-lista-protocolo-julho-26',
+        }),
+      ],
+      null,
+      true,
+    );
+    expect(result.model).toBe('new');
+    expect(result.gate.allowed).toBe(false);
+    expect(result.gate.approveOnly).toBe(true);
+    expect(result.gate.reason).toMatch(/só aprovar/i);
+  });
+
+  it('bloqueia legado (repo separado) e base errada no flex-platform', () => {
     expect(
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [{ name: 'cr-front-end-ok', tag_fg: '', tag_bg: '' }] },
@@ -58,7 +80,12 @@ describe('evaluateTaskMergeReadiness', () => {
     expect(
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [] },
-        [makeMr({ target_branch: 'develop' })],
+        [
+          makeMr({
+            target_branch: 'develop',
+            project_path: 'desenvolvimento/flex-platform',
+          }),
+        ],
         null,
         true,
       ).gate.allowed,
@@ -79,14 +106,73 @@ describe('evaluateTaskMergeReadiness', () => {
     expect(result.gate.allowed).toBe(true);
   });
 
+  it('aceita revert de Homologação em Massa mirando develop', () => {
+    const result = evaluateTaskMergeReadiness(
+      { name: '[Homologação em Massa 26.9] contador Kanban', tags: [] },
+      [
+        makeMr({
+          title: 'revert: remove contador Kanban indevido do develop (Homologação em Massa)',
+          source_branch: 'fix/17tmpu8jguu-revert-contador-kanban-develop',
+          target_branch: 'develop',
+          project_path: 'desenvolvimento/flex-platform',
+        }),
+      ],
+      null,
+      true,
+    );
+    expect(result.baseOk).toBe(true);
+    expect(result.baseMismatch).toBeNull();
+    expect(result.gate.allowed).toBe(true);
+  });
+
   it('bloqueia MR behind', () => {
     expect(
       evaluateTaskMergeReadiness(
         { name: '[Homologação em Massa 26.9] fix', tags: [] },
-        [makeMr({ synced: false, detailed_merge_status: 'need_rebase' })],
+        [
+          makeMr({
+            synced: false,
+            detailed_merge_status: 'need_rebase',
+            project_path: 'desenvolvimento/flex-platform',
+          }),
+        ],
         null,
         true,
       ).gate.allowed,
     ).toBe(false);
+  });
+
+  it('híbrido: preferir flex-platform mesmo com mrId de repo legado na URL', () => {
+    const platform = makeMr({
+      id: 141,
+      iid: 141,
+      project_path: 'desenvolvimento/flex-platform',
+      source_branch: 'feat/sla-sem-carteira-monorepo',
+      target_branch: 'develop',
+      web_url:
+        'https://git.g4flex.com.br:8081/desenvolvimento/flex-platform/-/merge_requests/141',
+    });
+    const legacy = makeMr({
+      id: 467,
+      iid: 467,
+      project_path: 'desenvolvimento/crm-service',
+      source_branch: 'feat/sla-carteira-nula-crm',
+      target_branch: 'main',
+      web_url:
+        'https://git.g4flex.com.br:8081/desenvolvimento/crm-service/-/merge_requests/467',
+    });
+    const result = evaluateTaskMergeReadiness(
+      {
+        name: 'OUT006-[ATIVAÇÃO] Possibilitar SLA sem Carteira',
+        tags: [{ name: 'cr-front-end-corrigir', tag_fg: '', tag_bg: '' }],
+      },
+      [platform, legacy],
+      467,
+      true,
+    );
+    expect(result.model).toBe('new');
+    expect(result.primaryMr?.iid).toBe(141);
+    expect(result.baseOk).toBe(true);
+    expect(result.gate.allowed).toBe(true);
   });
 });

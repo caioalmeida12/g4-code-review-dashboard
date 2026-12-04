@@ -22,8 +22,10 @@ import {
 import { buildReturnComment, mismatchToReturnReason } from '../../utils/mergePolicy';
 import { PROOF_ATTESTED_AUDIT_COMMENT } from '../../utils/proofAttestation';
 import { isProofAttestedInSession } from '../../utils/proofAttestationSession';
+import { buildCrActionContext } from '../../utils/crActionContext';
 import { ProofAttestationBlock } from './ProofAttestationBlock';
 import { BaseMismatchBanner } from './BaseMismatchBanner';
+import { DisabledTitleWrap } from './DisabledTitleWrap';
 import { CheckCircle, Tag, GitPullRequest, X, Loader2, RotateCcw, AlertTriangle, Layers, MessageSquare } from 'lucide-react';
 
 interface ApproveAndTagModalProps {
@@ -177,9 +179,35 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const taskTitle = currentTask?.name || '';
   const baseMismatch =
     targetMr?.target_branch != null
-      ? classifyBaseMismatch(taskTitle, targetMr.target_branch)
+      ? classifyBaseMismatch(taskTitle, targetMr.target_branch, targetMr)
       : null;
   const baseBlocksAdvance = !isReject && Boolean(baseMismatch);
+
+  const submitDisabled =
+    isSubmitting ||
+    isSubmitBlocked ||
+    (!isReject && !proofAttested) ||
+    baseBlocksAdvance ||
+    (needsPipelineConfirmation && !confirmUnfinishedPipeline) ||
+    (needsBackendConfirmation && !confirmMissingBackend);
+
+  const submitDisabledTitle = (() => {
+    if (isSubmitting) return 'Processando…';
+    if (isSubmitBlocked) return 'Carregando dados dos Merge Requests e da pipeline…';
+    if (baseBlocksAdvance) {
+      return 'Base do MR incorreta — devolva pedindo migração antes de aprovar';
+    }
+    if (!isReject && !proofAttested) {
+      return 'Marque "Vi a prova na task" antes de aprovar';
+    }
+    if (needsPipelineConfirmation && !confirmUnfinishedPipeline) {
+      return 'Confirme o envio com pipeline incompleta ou falha';
+    }
+    if (needsBackendConfirmation && !confirmMissingBackend) {
+      return 'Confirme o envio sem a tag cr-back-end-ok';
+    }
+    return null;
+  })();
 
   if (!isOpen) return null;
 
@@ -194,9 +222,15 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
     try {
       const wrongBases = listWrongBaseBranches(taskTitle, taskMrs);
       if (crModel === 'new') {
-        await returnWithReasonMutation.mutateAsync({ taskId, reasonId, wrongBases });
+        await returnWithReasonMutation.mutateAsync({
+          ...buildCrActionContext({ task: currentTask }),
+          taskId,
+          reasonId,
+          wrongBases,
+        });
       } else {
         await returnToCorrectionMutation.mutateAsync({
+          ...buildCrActionContext({ task: currentTask }),
           taskId,
           comment: buildReturnComment(reasonId, undefined, wrongBases),
         });
@@ -213,11 +247,13 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
     try {
       if (crModel === 'new') {
         await returnWithReasonMutation.mutateAsync({
+          ...buildCrActionContext({ task: currentTask }),
           taskId,
           reasonId: 'missing_proof',
         });
       } else {
         await returnToCorrectionMutation.mutateAsync({
+          ...buildCrActionContext({ task: currentTask }),
           taskId,
           comment: buildReturnComment('missing_proof'),
         });
@@ -345,6 +381,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           if (!m.iid) continue;
           if (isFlexPlatformMr(m)) {
             await mergeMRMutation.mutateAsync({
+              ...buildCrActionContext({ task: currentTask, mr: m }),
               mrIid: m.iid,
               projectPath: m.project_path,
               squash: shouldSquash(m.source_branch || '', m.target_branch || ''),
@@ -356,8 +393,10 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           } else {
             await approveMRMutation
               .mutateAsync({
+                ...buildCrActionContext({ task: currentTask, mr: m }),
                 mrIid: m.iid,
                 projectPath: m.project_path,
+                taskId,
               })
               .catch((err) => {
                 console.warn('[CR-WEB] Falha ao aprovar MR no GitLab:', err?.message || err);
@@ -513,6 +552,11 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   checked={approveMr}
                   onChange={(e) => setApproveMr(e.target.checked)}
                   disabled={withoutAdvancing}
+                  title={
+                    withoutAdvancing
+                      ? 'Desmarcado porque "Aprovar sem avançar" está ativo'
+                      : undefined
+                  }
                   className="rounded border-slate-700 text-blue-600 focus:ring-blue-500 bg-slate-900 w-4 h-4 disabled:opacity-40"
                 />
                 <div className={`flex items-center gap-2 font-medium ${withoutAdvancing ? 'text-slate-500' : 'text-slate-200'}`}>
@@ -646,20 +690,26 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 <span className="text-[11px] text-rose-300 font-medium">
                   Devolver para correção comentando no ClickUp:
                 </span>
-                <button
-                  type="button"
-                  onClick={handleQuickReturnToConflictCorrection}
+                <DisabledTitleWrap
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow transition-colors disabled:opacity-50"
-                  data-testid="quick-return-conflict-btn"
+                  title={isSubmitting ? 'Processando…' : null}
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>
-                    {hasMultipleConflicts
-                      ? `Retornar (${conflictingMRs.length} MRs individualmente)`
-                      : 'Retornar para Correção ("Conflito de Merge")'}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleQuickReturnToConflictCorrection}
+                    disabled={isSubmitting}
+                    title={isSubmitting ? 'Processando…' : undefined}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow transition-colors disabled:opacity-50"
+                    data-testid="quick-return-conflict-btn"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>
+                      {hasMultipleConflicts
+                        ? `Retornar (${conflictingMRs.length} MRs individualmente)`
+                        : 'Retornar para Correção ("Conflito de Merge")'}
+                    </span>
+                  </button>
+                </DisabledTitleWrap>
               </div>
             </div>
           )}
@@ -702,16 +752,22 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   </button>
                 )}
                 {pipelineStatus === 'failed' && (
-                  <button
-                    type="button"
-                    onClick={handleQuickReturnToCorrection}
+                  <DisabledTitleWrap
                     disabled={isSubmitting}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow transition-colors disabled:opacity-50"
-                    data-testid="quick-return-to-correction-btn"
+                    title={isSubmitting ? 'Processando…' : null}
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Retornar para Correção</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleQuickReturnToCorrection}
+                      disabled={isSubmitting}
+                      title={isSubmitting ? 'Processando…' : undefined}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow transition-colors disabled:opacity-50"
+                      data-testid="quick-return-to-correction-btn"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Retornar para Correção</span>
+                    </button>
+                  </DisabledTitleWrap>
                 )}
               </div>
               {isMovingToQA && (
@@ -772,40 +828,36 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
             >
               Cancelar
             </button>
-            <button
-              type="submit"
-              disabled={
-                isSubmitting ||
-                isSubmitBlocked ||
-                (!isReject && !proofAttested) ||
-                baseBlocksAdvance ||
-                (needsPipelineConfirmation && !confirmUnfinishedPipeline) ||
-                (needsBackendConfirmation && !confirmMissingBackend)
-              }
-              data-testid={isReject ? 'confirm-reject-btn' : 'confirm-approve-btn'}
-              className={`px-4 py-1.5 rounded-lg font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 ${
-                isReject
-                  ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/20'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20'
-              }`}
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Processando...
-                </>
-              ) : isReject ? (
-                <>
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Confirmar Envio para Correção
-                </>
-              ) : (
-                <>
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  Confirmar Aprovação
-                </>
-              )}
-            </button>
+            <DisabledTitleWrap disabled={submitDisabled} title={submitDisabledTitle}>
+              <button
+                type="submit"
+                disabled={submitDisabled}
+                title={submitDisabledTitle || undefined}
+                data-testid={isReject ? 'confirm-reject-btn' : 'confirm-approve-btn'}
+                className={`px-4 py-1.5 rounded-lg font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 ${
+                  isReject
+                    ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/20'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20'
+                }`}
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Processando...
+                  </>
+                ) : isReject ? (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Confirmar Envio para Correção
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="w-3.5 h-3.5" />
+                    Confirmar Aprovação
+                  </>
+                )}
+              </button>
+            </DisabledTitleWrap>
           </div>
         </form>
       </div>

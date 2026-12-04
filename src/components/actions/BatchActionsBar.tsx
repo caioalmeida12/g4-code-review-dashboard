@@ -71,6 +71,7 @@ export const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
           type="button"
           onClick={handleBatchApprove}
           disabled={isProcessing}
+          title={isProcessing ? 'Processando lote…' : undefined}
           data-testid="batch-approve-btn"
           className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 transition-colors shadow-md shadow-emerald-600/20 disabled:opacity-50"
         >
@@ -93,7 +94,11 @@ export const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
           disabled={isProcessing}
           data-testid="batch-approve-without-advancing-btn"
           className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-600/40 font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-          title="Adiciona tag cr-front-end-ok no ClickUp mantendo o status em Code Review e sem aprovar no GitLab"
+          title={
+            isProcessing
+              ? 'Processando lote…'
+              : 'Adiciona tag cr-front-end-ok no ClickUp mantendo o status em Code Review e sem aprovar no GitLab'
+          }
         >
           {isProcessing ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

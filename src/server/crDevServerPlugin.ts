@@ -9,6 +9,7 @@ import {
   normalizeClickUpComments as normalizeClickUpCommentsShared,
   type ClickUpAttachmentAuthz,
 } from '../utils/clickupComments.js';
+import { buildAppChangeStats } from '../utils/monorepoAppStats.js';
 
 /** Espelho de taskChangeSize — autocontido para o tsconfig nodenext do Vite. */
 export function getDiffLineChangeSize(stats: {
@@ -28,37 +29,43 @@ const HOMOLOG_MASSA_RE =
   /\[Homologa[cç][aã]o em [Mm]assa(?:\s+\d+\.\d+(?:\.\d+)?)?\]/i;
 const HOMOLOG_PRODUCAO_RE =
   /\[Homologa[cç][aã]o (?:em )?[Pp]rodu[cç][aã]o/i;
+const PRE_RELEASE_RE = /\[Pr[eé][-\s]?release\]/i;
+const DEVELOP_RE = /\[Develop\]/i;
 const ANTECIPAR_RE = /\[Antecipar\s+(\d+)\.(\d+)(?:\.(\d+))?\]/i;
-const LEGACY_TAG_RE =
-  /^(cr-front-end-|cr-front-ok$|cr-frontend-ok$|front-end-ok$|cr-back-end-|cr-back-ok$|cr-backend-ok$|back-end-ok$)/;
-
-function normalizeTagName(tag: string | { name?: string }): string {
-  if (typeof tag === 'string') return tag.toLowerCase().trim();
-  return (tag.name || '').toLowerCase().trim();
-}
-
-function detectCrModelLocal(tags: Array<string | { name?: string }>): 'new' | 'old' {
-  return tags.map(normalizeTagName).some((t) => LEGACY_TAG_RE.test(t)) ? 'old' : 'new';
-}
 
 /** Espelho de baseClassification.allowedTargets — manter alinhado ao ADR 033. */
 function allowedTargetsLocal(title: string): string[] | null {
   if (HOMOLOG_MASSA_RE.test(title)) return ['pre-release'];
-  if (HOMOLOG_PRODUCAO_RE.test(title)) return null;
+  if (HOMOLOG_PRODUCAO_RE.test(title)) return ['pre-release'];
+  if (PRE_RELEASE_RE.test(title)) return ['pre-release'];
   const ant = title.match(ANTECIPAR_RE);
   if (ant) {
     const major = Number(ant[1]);
     const minor = Number(ant[2]);
-    if (major === 26 && minor === 6) return ['junho-26', 'julho-26', 'pre-release'];
-    if (major === 26 && minor === 7) return ['julho-26', 'pre-release'];
+    if (major === 26 && minor === 6) return ['junho-26', 'julho-26', 'release'];
+    if (major === 26 && minor === 7) return ['julho-26', 'release'];
+    if (major === 26 && minor === 9) return ['release'];
     return null;
   }
+  if (DEVELOP_RE.test(title)) return ['develop'];
   return ['develop'];
 }
 
-function isBaseOkLocal(title: string, targetBranch: string): boolean {
-  const allowed = allowedTargetsLocal(title);
+/** Espelho de baseClassification.isRevertMr — título `revert:` ou segmento `revert` na source. */
+function isRevertMrLocal(mrTitle: string, sourceBranch: string): boolean {
+  if (/^revert\b/i.test((mrTitle || '').trim())) return true;
+  return /(^|[/-])revert([/-]|$)/i.test((sourceBranch || '').trim());
+}
+
+function isBaseOkLocal(
+  title: string,
+  targetBranch: string,
+  sourceBranch = '',
+  mrTitle = '',
+): boolean {
   const target = (targetBranch || '').trim();
+  if (target === 'develop' && isRevertMrLocal(mrTitle, sourceBranch)) return true;
+  const allowed = allowedTargetsLocal(title);
   if (!allowed) return true;
   return allowed.includes(target);
 }
@@ -190,6 +197,8 @@ export interface MergeGateServerInput {
   taskTitle?: string;
   targetBranch?: string;
   sourceBranch?: string;
+  /** Título do MR — revert para `develop` não é base errada. */
+  mrTitle?: string;
   pipelineStatus?: string;
   synced?: boolean;
   discussionsResolved?: boolean;
@@ -213,8 +222,14 @@ export function validateNewModelMergeGates(input: MergeGateServerInput): {
 } {
   const squash = shouldSquashLocal(input.sourceBranch || '', input.targetBranch || '');
   const flexPlatform = isFlexPlatformPathLocal(input.projectPath);
-  if (!flexPlatform && detectCrModelLocal(input.taskTags || []) !== 'new') {
-    return { ok: false, error: 'Modelo antigo: merge unificado indisponível', squash };
+  // Ownership: só o flex-platform é mergeado pelo CR. Repos separados / branches
+  // antigas: aprovar e avançar Homolog QA (QA mergeia).
+  if (!flexPlatform) {
+    return {
+      ok: false,
+      error: 'Repos separados: só aprovar; QA mergeia',
+      squash,
+    };
   }
   if (input.discussionsResolved === false) {
     return { ok: false, error: 'Discussions da MR não resolvidas', squash };
@@ -225,7 +240,15 @@ export function validateNewModelMergeGates(input: MergeGateServerInput): {
   if (input.synced === false) {
     return { ok: false, error: 'MR não sincronizada à base-alvo', squash };
   }
-  if (input.taskTitle && !isBaseOkLocal(input.taskTitle, input.targetBranch || '')) {
+  if (
+    input.taskTitle &&
+    !isBaseOkLocal(
+      input.taskTitle,
+      input.targetBranch || '',
+      input.sourceBranch || '',
+      input.mrTitle || '',
+    )
+  ) {
     return { ok: false, error: 'Base do MR incorreta para a task', squash };
   }
   if (input.proofAttested !== true) {
@@ -463,13 +486,22 @@ export const gitlabMrDiffStatsCache = new Map<
   { timestamp: number; data: { filesCount: number; additions: number; deletions: number } }
 >();
 
+/**
+ * Path de projeto no GitLab API exige encode (`group%2Fproject`).
+ * Sem isso a API responde 404 e o scan trata como "sem detalhes" — mantém MR
+ * merged/closed no contador da listagem enquanto o detalhe (que encodeia) filtra.
+ */
+export function buildGitlabProjectMrApiPath(projectPath: string, mrIid: string | number): string {
+  return `/projects/${encodeURIComponent(projectPath)}/merge_requests/${mrIid}`;
+}
+
 export function getCachedGitLabMrDetails(projectPath: string, mrIid: string): Promise<any> {
   const cacheKey = `${projectPath}:${mrIid}`;
   const cached = gitlabMrCache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < GITLAB_MR_CACHE_TTL) {
     return Promise.resolve(cached.data);
   }
-  return gitlabRequest(`/projects/${projectPath}/merge_requests/${mrIid}`, 'GET', null, 2500)
+  return gitlabRequest(buildGitlabProjectMrApiPath(projectPath, mrIid), 'GET', null, 2500)
     .then((data) => {
       if (data) {
         gitlabMrCache.set(cacheKey, { timestamp: Date.now(), data });
@@ -490,9 +522,8 @@ export async function getCachedGitLabMrDiffStats(
     return cached.data;
   }
 
-  const encodedPath = encodeURIComponent(projectPath);
   const mrChanges = await gitlabRequest(
-    `/projects/${encodedPath}/merge_requests/${mrIid}/changes?access_raw_diffs=true`,
+    `${buildGitlabProjectMrApiPath(projectPath, mrIid)}/changes?access_raw_diffs=true`,
     'GET',
     null,
     3000,
@@ -645,6 +676,129 @@ export async function scanTask(task: any): Promise<TaskScanAnalysis> {
     taskScanCache.set(task.id, { timestamp: Date.now(), analysis: fullAnalysis });
   }
   return fullAnalysis;
+}
+
+const MAX_EXPLICIT_TASK_IDS = 30;
+
+/** Ids pedidos na busca. A lista do ClickUp só devolve a primeira página (100). */
+export function parseRequestedTaskIds(raw: string | null | undefined): string[] {
+  if (!raw?.trim()) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(/[\s,]+/)) {
+    const id = part.trim();
+    const key = id.toLowerCase();
+    if (!id || seen.has(key)) continue;
+    if (!/^[a-z0-9][a-z0-9_-]{2,}$/i.test(id)) continue;
+    seen.add(key);
+    ids.push(id);
+    if (ids.length >= MAX_EXPLICIT_TASK_IDS) break;
+  }
+  return ids;
+}
+
+async function fetchClickUpTasksByIds(ids: string[]): Promise<any[]> {
+  if (ids.length === 0) return [];
+  const fetched = await mapConcurrently(ids, 4, async (id) => {
+    try {
+      const task = await clickupRequest(`/task/${encodeURIComponent(id)}`, 'GET', null, 5000);
+      return { task: task?.id ? task : null, error: null as unknown };
+    } catch (error) {
+      return { task: null, error };
+    }
+  });
+  const tasks = fetched.map((item) => item.task).filter(Boolean);
+  if (tasks.length > 0) return tasks;
+  const failure = fetched.find((item) => item.error)?.error;
+  if (failure) throw failure;
+  return [];
+}
+
+async function enrichClickUpTasks(rawTasks: any[]): Promise<any[]> {
+  const taskScanResults = await mapConcurrently(rawTasks, 4, async (t: any) => {
+    const analysis = await scanTask(t);
+    return { task: t, analysis };
+  });
+
+  const processedTasks = await mapConcurrently(taskScanResults, 6, async (item) => {
+    const { task: t, analysis } = item;
+
+    let hasConflicts = false;
+    let hasPipelineFailure = false;
+    let hasPipelineRunning = false;
+    const openMrs: any[] = [];
+    let changeSize = 0;
+    let filesChanged = 0;
+
+    if (analysis.mrs && analysis.mrs.length > 0) {
+      await Promise.all(
+        analysis.mrs.map(async (mr: any) => {
+          const parsed = parseProjectAndIid(mr.url || mr);
+          if (!parsed) return;
+          const rawProjectPath = parsed.projectPath || `desenvolvimento/${mr.repo}`;
+          const mrDetails = await getCachedGitLabMrDetails(rawProjectPath, parsed.mrIid);
+
+          if (!shouldKeepScannedMr(mrDetails)) {
+            return;
+          }
+
+          openMrs.push(mr);
+          const diffStats = await getCachedGitLabMrDiffStats(rawProjectPath, parsed.mrIid);
+          changeSize += getDiffLineChangeSize(diffStats);
+          filesChanged += Number(diffStats.filesCount) || 0;
+
+          if (mrDetails) {
+            const isConflict =
+              mrDetails.has_conflicts ??
+              (mrDetails.merge_status === 'cannot_be_merged' || mrDetails.detailed_merge_status === 'conflict');
+            if (isConflict) {
+              hasConflicts = true;
+            }
+
+            const pipeStatus = mrDetails.head_pipeline?.status || mrDetails.pipeline?.status;
+            if (pipeStatus === 'failed') {
+              hasPipelineFailure = true;
+            } else if (pipeStatus === 'running' || pipeStatus === 'pending') {
+              hasPipelineRunning = true;
+            }
+          }
+        }),
+      );
+    }
+
+    return {
+      id: t.id,
+      custom_id: t.custom_id || null,
+      name: t.name || 'Sem título',
+      description: t.description || '',
+      status: {
+        status: t.status?.status || 'code review',
+        color: t.status?.color || '#334155',
+      },
+      tags: (t.tags || []).map((tag: any) => ({
+        name: tag.name,
+        tag_bg: tag.tag_bg || '#334155',
+        tag_fg: tag.tag_fg || '#ffffff',
+      })),
+      creator: {
+        username: t.creator?.username || t.creator?.email || 'Sistema',
+      },
+      mr_urls: openMrs.map((m: any) => m.url),
+      url: t.url,
+      touches_frontend: analysis.touchesFrontend,
+      touches_backend: analysis.touchesBackend,
+      is_mixed: analysis.isMixed,
+      has_front_ok: analysis.hasFrontEndOk,
+      has_back_ok: analysis.hasBackEndOk,
+      has_conflicts: hasConflicts,
+      has_pipeline_failure: hasPipelineFailure,
+      has_pipeline_running: hasPipelineRunning,
+      change_size: changeSize > 0 ? changeSize : undefined,
+      files_changed: filesChanged > 0 ? filesChanged : undefined,
+    };
+  });
+
+  return processedTasks.filter(Boolean);
 }
 
 export const CLICKUP_STATUS_MAP: Record<string, string> = {
@@ -916,10 +1070,25 @@ export function crDevServerPlugin(): PluginOption {
             }
           }
 
+          // 1a. Tarefas pedidas por id — a listagem só traz a primeira página (100 de ~1500).
+          if (pathname === '/api/clickup/tasks/by-ids') {
+            const ids = parseRequestedTaskIds(reqUrl.searchParams.get('ids'));
+            try {
+              const rawTasks = await fetchClickUpTasksByIds(ids);
+              const processedTasks = await enrichClickUpTasks(rawTasks);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify(processedTasks));
+            } catch (err) {
+              const resolution = resolveClickUpTasksListFailure(err);
+              res.statusCode = resolution.status;
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ error: resolution.message, tasks: [] }));
+            }
+          }
+
           // 1. ClickUp Tasks Endpoint
           if (pathname === '/api/clickup/tasks') {
             const statusParam = reqUrl.searchParams.get('status') || 'code-review';
-            const searchParam = reqUrl.searchParams.get('search') || '';
 
             const statusMap: Record<string, string> = {
               'code-review': 'code review',
@@ -944,107 +1113,10 @@ export function crDevServerPlugin(): PluginOption {
               return res.end(JSON.stringify({ error: resolution.message, tasks: [] }));
             }
             const rawTasks = clickupData.tasks || [];
-
-            // Concorrência baixa nos comments do ClickUp — 15 em paralelo estourava 429
-            const taskScanResults = await mapConcurrently(rawTasks, 4, async (t: any) => {
-              const analysis = await scanTask(t);
-              return { task: t, analysis };
-            });
-
-            const processedTasks = await mapConcurrently(taskScanResults, 6, async (item) => {
-              const { task: t, analysis } = item;
-
-              let hasConflicts = false;
-              let hasPipelineFailure = false;
-              let hasPipelineRunning = false;
-              const openMrs: any[] = [];
-              let changeSize = 0;
-              let filesChanged = 0;
-
-              if (analysis.mrs && analysis.mrs.length > 0) {
-                await Promise.all(
-                  analysis.mrs.map(async (mr: any) => {
-                    const parsed = parseProjectAndIid(mr.url || mr);
-                    if (!parsed) return;
-                    const rawProjectPath = parsed.projectPath || `desenvolvimento/${mr.repo}`;
-                    const mrDetails = await getCachedGitLabMrDetails(rawProjectPath, parsed.mrIid);
-
-                    if (!shouldKeepScannedMr(mrDetails)) {
-                      return;
-                    }
-
-                    openMrs.push(mr);
-                    const diffStats = await getCachedGitLabMrDiffStats(rawProjectPath, parsed.mrIid);
-                    changeSize += getDiffLineChangeSize(diffStats);
-                    filesChanged += Number(diffStats.filesCount) || 0;
-
-                    if (mrDetails) {
-                      const isConflict =
-                        mrDetails.has_conflicts ??
-                        (mrDetails.merge_status === 'cannot_be_merged' || mrDetails.detailed_merge_status === 'conflict');
-                      if (isConflict) {
-                        hasConflicts = true;
-                      }
-
-                      const pipeStatus = mrDetails.head_pipeline?.status || mrDetails.pipeline?.status;
-                      if (pipeStatus === 'failed') {
-                        hasPipelineFailure = true;
-                      } else if (pipeStatus === 'running' || pipeStatus === 'pending') {
-                        hasPipelineRunning = true;
-                      }
-                    }
-                  })
-                );
-              }
-
-              return {
-                id: t.id,
-                custom_id: t.custom_id || null,
-                name: t.name || 'Sem título',
-                description: t.description || '',
-                status: {
-                  status: t.status?.status || 'code review',
-                  color: t.status?.color || '#334155',
-                },
-                tags: (t.tags || []).map((tag: any) => ({
-                  name: tag.name,
-                  tag_bg: tag.tag_bg || '#334155',
-                  tag_fg: tag.tag_fg || '#ffffff',
-                })),
-                creator: {
-                  username: t.creator?.username || t.creator?.email || 'Sistema',
-                },
-                mr_urls: openMrs.map((m: any) => m.url),
-                url: t.url,
-                touches_frontend: analysis.touchesFrontend,
-                touches_backend: analysis.touchesBackend,
-                is_mixed: analysis.isMixed,
-                has_front_ok: analysis.hasFrontEndOk,
-                has_back_ok: analysis.hasBackEndOk,
-                has_conflicts: hasConflicts,
-                has_pipeline_failure: hasPipelineFailure,
-                has_pipeline_running: hasPipelineRunning,
-                change_size: changeSize > 0 ? changeSize : undefined,
-                files_changed: filesChanged > 0 ? filesChanged : undefined,
-              };
-            });
-
-            const filteredTasks = processedTasks.filter(Boolean);
-            let resultTasks = filteredTasks;
-
-            if (searchParam.trim()) {
-              const q = searchParam.toLowerCase().trim();
-              resultTasks = resultTasks.filter(
-                (t: any) =>
-                  t.name?.toLowerCase().includes(q) ||
-                  t.custom_id?.toLowerCase().includes(q) ||
-                  t.id?.toLowerCase().includes(q) ||
-                  t.tags?.some((tag: any) => tag.name?.toLowerCase().includes(q))
-              );
-            }
+            const filteredTasks = await enrichClickUpTasks(rawTasks);
 
             res.setHeader('Content-Type', 'application/json');
-            return res.end(JSON.stringify(resultTasks));
+            return res.end(JSON.stringify(filteredTasks));
           }
 
           // 2. GitLab MR List Endpoint (com detecção precisa via parseProjectAndIid e diffStats)
@@ -1162,6 +1234,51 @@ export function crDevServerPlugin(): PluginOption {
 
             res.setHeader('Content-Type', 'application/json');
             return res.end(JSON.stringify(diffs));
+          }
+
+          // 3.0. Breakdown de mudanças por app (monorepo / projeto)
+          if (req.method === 'GET' && pathname.match(/^\/api\/gitlab\/mrs\/\d+\/app-stats$/)) {
+            const mrIid = pathname.split('/')[4];
+            let projectPathParam = reqUrl.searchParams.get('projectPath');
+            if (!projectPathParam) {
+              projectPathParam = findProjectPathByMrIid(mrIid) || DEFAULT_PROJECT_PATH;
+            }
+            const encodedProjectPath = encodeURIComponent(projectPathParam);
+            let changesData: any = null;
+            try {
+              changesData = await gitlabRequest(
+                `/projects/${encodedProjectPath}/merge_requests/${mrIid}/changes?access_raw_diffs=true`,
+                'GET',
+                null,
+                4000,
+              );
+            } catch (_) {}
+
+            const diffs = (changesData?.changes || []).map((c: any) => ({
+              old_path: c.old_path,
+              new_path: c.new_path,
+              diff: c.diff,
+            }));
+            const apps = buildAppChangeStats(diffs, { projectPath: projectPathParam });
+            const totals = apps.reduce(
+              (acc, row) => {
+                acc.files += row.files;
+                acc.additions += row.additions;
+                acc.deletions += row.deletions;
+                return acc;
+              },
+              { files: 0, additions: 0, deletions: 0 },
+            );
+
+            res.setHeader('Content-Type', 'application/json');
+            return res.end(
+              JSON.stringify({
+                mrIid: Number(mrIid),
+                projectPath: projectPathParam,
+                apps,
+                totals,
+              }),
+            );
           }
 
           // 3.1. GitLab MR Pipeline Endpoint
@@ -1472,6 +1589,7 @@ export function crDevServerPlugin(): PluginOption {
               taskTitle: bodyData.taskTitle,
               targetBranch: mrDetails?.target_branch,
               sourceBranch: mrDetails?.source_branch,
+              mrTitle: mrDetails?.title,
               pipelineStatus,
               synced: enrichment.synced,
               discussionsResolved: enrichment.discussions_resolved,

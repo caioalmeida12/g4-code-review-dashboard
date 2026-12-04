@@ -161,20 +161,30 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
           >
             Cancelar
           </button>
-          <button
-            type="button"
-            data-testid="confirm-devolver-btn"
-            onClick={handleSubmit}
-            disabled={returnMutation.isPending}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded bg-amber-600 text-white font-semibold hover:bg-amber-500 disabled:opacity-50"
+          <span
+            className="inline-flex"
+            title={
+              returnMutation.isPending ? 'Aguardando devolução…' : undefined
+            }
           >
-            {returnMutation.isPending ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <RotateCcw className="w-3.5 h-3.5" />
-            )}
-            Devolver
-          </button>
+            <button
+              type="button"
+              data-testid="confirm-devolver-btn"
+              onClick={handleSubmit}
+              disabled={returnMutation.isPending}
+              title={
+                returnMutation.isPending ? 'Aguardando devolução…' : undefined
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded bg-amber-600 text-white font-semibold hover:bg-amber-500 disabled:opacity-50"
+            >
+              {returnMutation.isPending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5" />
+              )}
+              Devolver
+            </button>
+          </span>
         </div>
       </div>
     </div>

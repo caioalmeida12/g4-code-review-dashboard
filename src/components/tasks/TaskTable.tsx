@@ -14,6 +14,7 @@ import {
   formatFilesChangedLabel,
   orderTasksForTable,
 } from '../../utils/taskChangeSize';
+import { normalizeSearchFromClickUpInput } from '../../utils/parseClickUpTaskRefs';
 import { Search, AlertCircle, Loader2, Layers, GitMerge, XCircle, ArrowDownNarrowWide } from 'lucide-react';
 
 const columnHelper = createColumnHelper<ClickUpTask>();
@@ -263,6 +264,33 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
     }
   };
 
+  const applyClickUpSearch = (raw: string) => {
+    const normalized = normalizeSearchFromClickUpInput(raw);
+    void setSearch(normalized.searchValue);
+    if (normalized.isClickUpPaste && normalized.refs.length > 0) {
+      void setStatus('all');
+      void setMrId('');
+      void setTaskId(normalized.refs[0] || '');
+    }
+  };
+
+  const handleSearchChange = (value: string) => {
+    const normalized = normalizeSearchFromClickUpInput(value);
+    if (normalized.isClickUpPaste) {
+      applyClickUpSearch(value);
+      return;
+    }
+    void setSearch(value);
+  };
+
+  const handleSearchPaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData('text');
+    const normalized = normalizeSearchFromClickUpInput(text);
+    if (!normalized.isClickUpPaste) return;
+    event.preventDefault();
+    applyClickUpSearch(text);
+  };
+
   const statusOptions: { label: string; value: TaskStatus }[] = [
     { label: 'Code Review', value: 'code-review' },
     { label: 'QA', value: 'qa' },
@@ -298,9 +326,10 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
             <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar por ID, título..."
+              placeholder="Buscar ID, título ou link ClickUp..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              onPaste={handleSearchPaste}
               className="w-full pl-8 pr-3 py-1 bg-slate-900/90 border border-slate-700/80 rounded-md text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 transition-colors"
               data-testid="search-input"
             />

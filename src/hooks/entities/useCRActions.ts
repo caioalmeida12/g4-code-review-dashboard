@@ -1,7 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { CrActionMetadata } from "../../types/crAction";
 import { logCrAction } from "../../utils/logCrAction";
+import { projectNameFromPath } from "../../utils/monorepoAppStats";
+import { shouldAdvanceToQaAfterMerge } from "../../utils/mrUtils";
 
-export interface ApproveMRParams {
+export interface ApproveMRParams extends CrActionMetadata {
   mrIid: number;
   projectPath?: string;
   taskId?: string;
@@ -19,11 +22,30 @@ export interface UpdateTaskStatusParams {
   status: string;
 }
 
+function withProjectMeta(
+  projectPath: string | undefined,
+  meta: CrActionMetadata | undefined,
+): CrActionMetadata {
+  if (!projectPath) return meta || {};
+  return {
+    projectPath,
+    projectName: projectNameFromPath(projectPath),
+    ...meta,
+  };
+}
+
 export function useApproveMR() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ mrIid, projectPath, taskId, taskCustomId, taskName }: ApproveMRParams) => {
+    mutationFn: async ({
+      mrIid,
+      projectPath,
+      taskId,
+      taskCustomId,
+      taskName,
+      ...meta
+    }: ApproveMRParams) => {
       const url = projectPath
         ? `/api/gitlab/mrs/${mrIid}/approve?projectPath=${encodeURIComponent(projectPath)}`
         : `/api/gitlab/mrs/${mrIid}/approve`;
@@ -34,11 +56,12 @@ export function useApproveMR() {
       const data = await res.json();
       await logCrAction({
         action: "approve_mr",
+        ...withProjectMeta(projectPath, meta),
         mrIid,
         taskId,
         taskCustomId,
         taskName,
-        detail: projectPath,
+        detail: meta.detail || projectPath,
       });
       return data;
     },
@@ -49,7 +72,7 @@ export function useApproveMR() {
   });
 }
 
-export interface MergeMRParams {
+export interface MergeMRParams extends CrActionMetadata {
   mrIid: number;
   projectPath?: string;
   squash?: boolean;
@@ -64,6 +87,7 @@ export interface MergeMRParams {
 export function useMergeMR() {
   const queryClient = useQueryClient();
   const tagTaskMutation = useTagTask();
+  const updateStatusMutation = useUpdateTaskStatus();
 
   return useMutation({
     mutationFn: async ({
@@ -76,6 +100,7 @@ export function useMergeMR() {
       taskCustomId,
       taskName,
       proofAttested,
+      ...meta
     }: MergeMRParams) => {
       const res = await fetch(`/api/gitlab/mrs/${mrIid}/merge`, {
         method: "POST",
@@ -95,14 +120,27 @@ export function useMergeMR() {
       }
       if (taskId) {
         await tagTaskMutation.mutateAsync({ taskId, tag: "cr-ok" });
+        if (shouldAdvanceToQaAfterMerge(projectPath)) {
+          await updateStatusMutation
+            .mutateAsync({ taskId, status: "qa" })
+            .catch((err) => {
+              console.warn(
+                "[CR-WEB] Merge ok, mas falhou ao avançar Homolog QA:",
+                err?.message || err,
+              );
+            });
+        }
       }
       await logCrAction({
         action: "merge_mr",
+        ...withProjectMeta(projectPath, meta),
         mrIid,
         taskId,
         taskCustomId,
         taskName: taskName || taskTitle,
-        detail: squash === false ? "sem squash" : "squash",
+        squash: squash !== false,
+        tagsApplied: taskId ? ["cr-ok"] : meta.tagsApplied,
+        detail: meta.detail || (squash === false ? "sem squash" : "squash"),
       });
       return data;
     },
@@ -114,7 +152,7 @@ export function useMergeMR() {
   });
 }
 
-export interface ReturnWithReasonParams {
+export interface ReturnWithReasonParams extends CrActionMetadata {
   taskId: string;
   taskCustomId?: string;
   taskName?: string;
@@ -138,6 +176,7 @@ export function useReturnWithReason() {
       reasonId,
       otherText,
       wrongBases,
+      ...meta
     }: ReturnWithReasonParams) => {
       const { buildReturnComment } = await import("../../utils/mergePolicy");
       const commentText = buildReturnComment(reasonId, otherText, wrongBases);
@@ -146,9 +185,12 @@ export function useReturnWithReason() {
       await postCommentMutation.mutateAsync({ taskId, commentText });
       await logCrAction({
         action: "devolver",
+        ...meta,
         taskId,
         taskCustomId,
         taskName,
+        reasonId,
+        tagsApplied: ["cr-corrigir"],
         detail: reasonId,
       });
     },
@@ -248,7 +290,8 @@ export function useReturnToCorrectionForPipeline() {
       taskCustomId,
       taskName,
       comment,
-    }: {
+      ...meta
+    }: CrActionMetadata & {
       taskId: string;
       taskCustomId?: string;
       taskName?: string;
@@ -263,9 +306,11 @@ export function useReturnToCorrectionForPipeline() {
       await postCommentMutation.mutateAsync({ taskId, commentText });
       await logCrAction({
         action: "return_pipeline",
+        ...meta,
         taskId,
         taskCustomId,
         taskName,
+        tagsApplied: ["cr-front-end-corrigir"],
         detail: commentText,
       });
     },
@@ -300,7 +345,8 @@ export function useReturnToCorrectionForConflict() {
       projectName,
       targetBranch,
       comment,
-    }: {
+      ...meta
+    }: CrActionMetadata & {
       taskId: string;
       taskCustomId?: string;
       taskName?: string;
@@ -345,10 +391,12 @@ export function useReturnToCorrectionForConflict() {
       }
       await logCrAction({
         action: "return_conflict",
+        ...meta,
         taskId,
         taskCustomId,
         taskName,
         mrIid,
+        tagsApplied: ["cr-front-end-corrigir"],
         detail: items.map((i) => `!${i.mrIid}`).join(", ") || comment,
       });
     },
@@ -370,7 +418,8 @@ export function useRetryMRPipeline() {
       taskId,
       taskCustomId,
       taskName,
-    }: {
+      ...meta
+    }: CrActionMetadata & {
       mrIid: number;
       projectPath?: string;
       taskId?: string;
@@ -385,11 +434,12 @@ export function useRetryMRPipeline() {
       const data = await res.json();
       await logCrAction({
         action: "pipeline_retry",
+        ...withProjectMeta(projectPath, meta),
         mrIid,
         taskId,
         taskCustomId,
         taskName,
-        detail: projectPath,
+        detail: meta.detail || projectPath,
       });
       return data;
     },

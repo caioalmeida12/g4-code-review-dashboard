@@ -2,15 +2,26 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { useTasks } from '../../hooks/entities/useTasks';
 import { useTaskMRs } from '../../hooks/entities/useMRs';
-import { useMergeMR, useReturnWithReason } from '../../hooks/entities/useCRActions';
+import {
+  useApproveMR,
+  useMergeMR,
+  useReturnWithReason,
+} from '../../hooks/entities/useCRActions';
 import { MRList } from '../mr/MRList';
 import { MRDiffViewer } from '../mr/MRDiffViewer';
 import { PipelineViewer } from '../pipeline/PipelineViewer';
+import { ActivityAppBreakdown } from '../activity/ActivityAppBreakdown';
+import { buildCrActionContext } from '../../utils/crActionContext';
 import {
   ReviewChecklist,
   type OtherReviewActionId,
 } from '../actions/ReviewChecklist';
-import { getMRProjectName, getNextMrIid, isFrontendMR } from '../../utils/mrUtils';
+import {
+  getMRProjectName,
+  getNextMrIid,
+  isFlexPlatformMr,
+  isFrontendMR,
+} from '../../utils/mrUtils';
 import { resolveEffectiveCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
 import { mismatchToReturnReason, type ReturnReasonId } from '../../utils/mergePolicy';
@@ -88,6 +99,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [diffReviewed, setDiffReviewed] = useState(false);
   const [checklistDockOpen, setChecklistDockOpen] = useState(false);
   const mergeMRMutation = useMergeMR();
+  const approveMRMutation = useApproveMR();
   const returnWithReasonMutation = useReturnWithReason();
 
   const selectedTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
@@ -191,6 +203,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     synced: mergeReadiness.synced,
     isMixed,
     hasBackEndOk,
+    isFlexPlatformPrimary: isFlexPlatformMr(mergeReadiness.primaryMr),
   });
 
   const handleProofAttestedChange = (value: boolean) => {
@@ -206,20 +219,58 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   };
 
   const handleMergeClick = async () => {
-    if (!mergeReadiness.primaryMr || !mergeReadiness.gate.allowed || !proofAttested) return;
     setMergeError(null);
+    if (!mergeReadiness.primaryMr) {
+      setMergeError('Nenhum MR disponível para merge');
+      setChecklistDockOpen(true);
+      return;
+    }
+    if (!proofAttested) {
+      setMergeError('Marque "Vi a prova na task" antes de mergear');
+      setChecklistDockOpen(true);
+      return;
+    }
+    if (!mergeReadiness.gate.allowed) {
+      setMergeError(mergeReadiness.gate.reason || 'Merge bloqueado pelos gates');
+      setChecklistDockOpen(true);
+      return;
+    }
     try {
+      const primary = mergeReadiness.primaryMr;
       await mergeMRMutation.mutateAsync({
-        mrIid: mergeReadiness.primaryMr.iid,
-        projectPath: mergeReadiness.primaryMr.project_path,
+        ...buildCrActionContext({ task: selectedTask, mr: primary }),
+        mrIid: primary.iid,
+        projectPath: primary.project_path,
         squash: mergeReadiness.squash,
         taskTitle: selectedTask.name,
         taskTags: selectedTask.tags,
         taskId: selectedTask.id,
         proofAttested: true,
       });
+      // Híbrido: após merge do flex-platform, aprovar (sem merge) os MRs legados.
+      if (isFlexPlatformMr(primary)) {
+        const siblings = taskMrs.filter(
+          (m) => m.iid != null && m.iid !== primary.iid && !isFlexPlatformMr(m),
+        );
+        for (const m of siblings) {
+          await approveMRMutation
+            .mutateAsync({
+              ...buildCrActionContext({ task: selectedTask, mr: m }),
+              mrIid: m.iid,
+              projectPath: m.project_path,
+              taskId: selectedTask.id,
+            })
+            .catch((err) => {
+              console.warn(
+                '[CR-WEB] Falha ao aprovar MR legado após merge do platform:',
+                err?.message || err,
+              );
+            });
+        }
+      }
     } catch (err: any) {
       setMergeError(err?.message || 'Falha ao mergear');
+      setChecklistDockOpen(true);
     }
   };
 
@@ -256,6 +307,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     if (id === 'return_missing_proof') {
       try {
         await returnWithReasonMutation.mutateAsync({
+          ...buildCrActionContext({ task: selectedTask }),
           taskId: selectedTask.id,
           reasonId: 'missing_proof',
         });
@@ -412,6 +464,16 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         <h2 className="text-sm font-semibold text-slate-100 leading-snug">
           {selectedTask.name}
         </h2>
+
+        {selectedMr?.iid ? (
+          <ActivityAppBreakdown
+            entry={{
+              mrIid: selectedMr.iid,
+              projectPath: selectedMr.project_path,
+            }}
+            autoLoad
+          />
+        ) : null}
 
         {/* Tab Navigation when an MR is selected */}
         {isValidMrId && numericMrIid && (

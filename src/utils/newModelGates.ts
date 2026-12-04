@@ -2,8 +2,13 @@ import type { ClickUpTask } from '../types/task';
 import type { GitLabMR } from '../types/mr';
 import { resolveEffectiveCrModel } from './crModel';
 import { classifyBaseMismatch, isBaseOk } from './baseClassification';
-import { canMergeNewModel, shouldSquash, type MergeGateResult } from './mergePolicy';
-import { isMrSyncedToTarget } from './mrUtils';
+import {
+  canMergeNewModel,
+  REPOS_SEPARADOS_APPROVE_ONLY_REASON,
+  shouldSquash,
+  type MergeGateResult,
+} from './mergePolicy';
+import { isFlexPlatformMr, isMrSyncedToTarget } from './mrUtils';
 
 export interface TaskMergeReadiness {
   model: 'new' | 'old';
@@ -17,18 +22,26 @@ export interface TaskMergeReadiness {
   squash: boolean;
 }
 
+/** Merge readiness sempre prefere flex-platform quando a task é híbrida. */
+export function pickMergePrimaryMr(
+  mrs: GitLabMR[],
+  preferredMrIid?: number | null,
+): GitLabMR | null {
+  const platform = mrs.find((m) => isFlexPlatformMr(m));
+  if (platform) return platform;
+  if (preferredMrIid != null) {
+    return mrs.find((m) => m.iid === preferredMrIid) || mrs[0] || null;
+  }
+  return mrs[0] || null;
+}
+
 export function evaluateTaskMergeReadiness(
   task: Pick<ClickUpTask, 'name' | 'tags'>,
   mrs: GitLabMR[],
   preferredMrIid?: number | null,
   proofAttested?: boolean,
 ): TaskMergeReadiness {
-  const primaryMr =
-    (preferredMrIid
-      ? mrs.find((m) => m.iid === preferredMrIid)
-      : undefined) ||
-    mrs[0] ||
-    null;
+  const primaryMr = pickMergePrimaryMr(mrs, preferredMrIid);
   const model = resolveEffectiveCrModel(task.tags, mrs);
 
   if (!primaryMr) {
@@ -45,8 +58,12 @@ export function evaluateTaskMergeReadiness(
     };
   }
 
-  const baseMismatch = classifyBaseMismatch(task.name, primaryMr.target_branch);
-  const baseOk = isBaseOk(task.name, primaryMr.target_branch);
+  const baseMismatch = classifyBaseMismatch(
+    task.name,
+    primaryMr.target_branch,
+    primaryMr,
+  );
+  const baseOk = isBaseOk(task.name, primaryMr.target_branch, primaryMr);
   const synced =
     primaryMr.synced !== undefined
       ? Boolean(primaryMr.synced)
@@ -66,7 +83,7 @@ export function evaluateTaskMergeReadiness(
   ).toLowerCase();
   const pipelineOk = pipelineStatus === 'success';
 
-  const gate = canMergeNewModel({
+  const qualityGate = canMergeNewModel({
     model,
     discussionsResolved,
     pipelineOk,
@@ -74,6 +91,15 @@ export function evaluateTaskMergeReadiness(
     baseOk,
     proofAttested,
   });
+  const platform = isFlexPlatformMr(primaryMr);
+  let gate: MergeGateResult = qualityGate;
+  if (qualityGate.allowed && !platform) {
+    gate = {
+      allowed: false,
+      reason: REPOS_SEPARADOS_APPROVE_ONLY_REASON,
+      approveOnly: true,
+    };
+  }
 
   return {
     model,

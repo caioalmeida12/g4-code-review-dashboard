@@ -7,7 +7,11 @@ import {
   useToggleMRFileViewed,
 } from '../../hooks/entities/useMRs';
 import { useReturnToCorrectionForConflict } from '../../hooks/entities/useCRActions';
-import { areAllDiffFilesViewed } from '../../utils/mrUtils';
+import {
+  areAllDiffFilesViewed,
+  getNextDiffFileToSelect,
+  getReviewableDiffPaths,
+} from '../../utils/mrUtils';
 import { InlineCommentForm } from './InlineCommentForm';
 import type { CommentFormData } from './InlineCommentForm';
 import {
@@ -439,26 +443,33 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
     }
   }, [mrIid]);
 
-  // Se nada foi selecionado e temos diffs, seleciona o primeiro por padrão
+  const diffFilePaths = useMemo(() => diffs.map((d) => d.new_path), [diffs]);
+  const reviewableFilePaths = useMemo(
+    () => getReviewableDiffPaths(diffFilePaths),
+    [diffFilePaths],
+  );
+
+  // Se nada foi selecionado, abre o primeiro revisável (pula testes)
   useEffect(() => {
     if (diffs.length > 0 && !selectedFile) {
-      setSelectedFile(diffs[0].new_path);
+      setSelectedFile(reviewableFilePaths[0] || diffs[0].new_path);
     }
-  }, [diffs, selectedFile]);
+  }, [diffs, selectedFile, reviewableFilePaths]);
 
   const viewedFilesSet = useMemo(() => new Set(viewedFiles), [viewedFiles]);
+  const viewedReviewableCount = useMemo(
+    () => reviewableFilePaths.filter((path) => viewedFilesSet.has(path)).length,
+    [reviewableFilePaths, viewedFilesSet],
+  );
 
   // Sincroniza checkbox "Diff revisado" com progresso de arquivos vistos
   useEffect(() => {
     if (diffs.length === 0) return;
-    const fullyViewed = areAllDiffFilesViewed(
-      diffs.map((d) => d.new_path),
-      viewedFilesSet,
-    );
+    const fullyViewed = areAllDiffFilesViewed(diffFilePaths, viewedFilesSet);
     if (prevFullyViewedRef.current === fullyViewed) return;
     prevFullyViewedRef.current = fullyViewed;
     onDiffFullyViewedChange?.(fullyViewed);
-  }, [diffs, viewedFilesSet, onDiffFullyViewedChange]);
+  }, [diffs.length, diffFilePaths, viewedFilesSet, onDiffFullyViewedChange]);
 
   // Tree nodes memoized
   const fileTree = useMemo(() => buildFileTree(diffs), [diffs]);
@@ -472,8 +483,13 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
       additions += s.additions;
       deletions += s.deletions;
     });
-    return { additions, deletions, totalFiles: diffs.length };
-  }, [diffs]);
+    return {
+      additions,
+      deletions,
+      totalFiles: diffs.length,
+      reviewableFiles: reviewableFilePaths.length,
+    };
+  }, [diffs, reviewableFilePaths.length]);
 
   const handleToggleFolder = (folderPath: string) => {
     setCollapsedFolders((prev) => {
@@ -485,30 +501,6 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
       }
       return next;
     });
-  };
-
-  const getNextFileToSelect = (currentPath: string) => {
-    const currentIndex = diffs.findIndex((d) => d.new_path === currentPath);
-    if (currentIndex === -1) return null;
-
-    // 1. Procurar próximo arquivo não visto após o atual
-    const nextUnviewed = diffs.find(
-      (d, idx) => idx > currentIndex && !viewedFilesSet.has(d.new_path)
-    );
-    if (nextUnviewed) return nextUnviewed.new_path;
-
-    // 2. Procurar qualquer arquivo não visto no início da lista
-    const prevUnviewed = diffs.find(
-      (d, idx) => idx < currentIndex && !viewedFilesSet.has(d.new_path)
-    );
-    if (prevUnviewed) return prevUnviewed.new_path;
-
-    // 3. Se todos já estiverem vistos, ir para o próximo sequencial
-    if (currentIndex + 1 < diffs.length) {
-      return diffs[currentIndex + 1].new_path;
-    }
-
-    return null;
   };
 
   const handleToggleViewed = (filePath: string, viewed: boolean) => {
@@ -523,10 +515,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
     if (viewed) nextViewed.add(filePath);
     else nextViewed.delete(filePath);
 
-    const allViewed = areAllDiffFilesViewed(
-      diffs.map((d) => d.new_path),
-      nextViewed,
-    );
+    const allViewed = areAllDiffFilesViewed(diffFilePaths, nextViewed);
     if (prevFullyViewedRef.current !== allViewed) {
       prevFullyViewedRef.current = allViewed;
       onDiffFullyViewedChange?.(allViewed);
@@ -540,7 +529,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
     }
 
     if (filePath === selectedFile || !selectedFile) {
-      const nextPath = getNextFileToSelect(filePath);
+      const nextPath = getNextDiffFileToSelect(diffFilePaths, filePath, nextViewed);
       if (nextPath) {
         setSelectedFile(nextPath);
       }
@@ -674,15 +663,15 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
             </div>
           </div>
 
-          {/* Viewed files summary counter */}
+          {/* Contador só dos arquivos revisáveis — testes ficam fora da sequência */}
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 pt-0.5">
             <span className="flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              Vistos: {viewedFilesSet.size}/{totalStats.totalFiles}
+              Vistos: {viewedReviewableCount}/{totalStats.reviewableFiles}
             </span>
-            {viewedFilesSet.size > 0 && (
+            {viewedReviewableCount > 0 && totalStats.reviewableFiles > 0 && (
               <span className="text-[10px] text-emerald-400 font-semibold">
-                {Math.round((viewedFilesSet.size / totalStats.totalFiles) * 100)}% concluído
+                {Math.round((viewedReviewableCount / totalStats.reviewableFiles) * 100)}% concluído
               </span>
             )}
           </div>

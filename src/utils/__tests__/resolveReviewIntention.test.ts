@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { resolveReviewIntention } from '../resolveReviewIntention';
+import {
+  explainPrimaryCtaDisabled,
+  explainProofStepLocked,
+  resolveReviewIntention,
+} from '../resolveReviewIntention';
 
 const baseInput = {
   model: 'old' as const,
@@ -47,10 +51,21 @@ describe('resolveReviewIntention', () => {
     const result = resolveReviewIntention({
       ...baseInput,
       model: 'new',
+      isFlexPlatformPrimary: true,
     });
     expect(result.primary.id).toBe('merge');
     expect(result.primary.enabled).toBe(true);
     expect(result.shortCircuit).toBe(false);
+  });
+
+  it('modelo novo em repo separado → aprovar e mover QA (sem merge)', () => {
+    const result = resolveReviewIntention({
+      ...baseInput,
+      model: 'new',
+      isFlexPlatformPrimary: false,
+    });
+    expect(result.primary.id).toBe('approve_move_qa');
+    expect(result.primary.enabled).toBe(true);
   });
 
   it('modelo novo com pipeline ruim e checklist completo → devolver pipeline', () => {
@@ -117,5 +132,43 @@ describe('resolveReviewIntention', () => {
     });
     expect(result.steps.base.status).toBe('loading');
     expect(result.primary.enabled).toBe(false);
+  });
+});
+
+describe('explainPrimaryCtaDisabled / explainProofStepLocked', () => {
+  it('null quando CTA habilitado', () => {
+    const result = resolveReviewIntention(baseInput);
+    expect(explainPrimaryCtaDisabled(result)).toBeNull();
+  });
+
+  it('explica checklist incompleto (prova + diff)', () => {
+    const result = resolveReviewIntention({
+      ...baseInput,
+      proofAttested: false,
+      diffReviewed: false,
+    });
+    expect(explainPrimaryCtaDisabled(result)).toMatch(/Vi a prova/i);
+    expect(explainPrimaryCtaDisabled(result)).toMatch(/Diff revisado/i);
+  });
+
+  it('explica loading de MRs', () => {
+    const result = resolveReviewIntention({
+      ...baseInput,
+      mrsLoading: true,
+    });
+    expect(explainPrimaryCtaDisabled(result)).toMatch(/Aguardando avaliação/i);
+  });
+
+  it('explica pending da ação', () => {
+    const result = resolveReviewIntention(baseInput);
+    expect(explainPrimaryCtaDisabled(result, true)).toMatch(/Aguardando conclusão/i);
+  });
+
+  it('explica prova bloqueada por base errada', () => {
+    const result = resolveReviewIntention({
+      ...baseInput,
+      baseOk: false,
+    });
+    expect(explainProofStepLocked(result)).toMatch(/base do MR/i);
   });
 });

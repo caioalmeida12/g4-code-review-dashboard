@@ -40,6 +40,8 @@ interface TaskCommentsPanelProps {
   proofValue?: ProofToggleValue;
   onProofValueChange?: (value: ProofToggleValue) => void;
   proofToggleDisabled?: boolean;
+  /** Tooltip quando o toggle de prova está desabilitado. */
+  proofToggleDisabledTitle?: string | null;
   /** Se true, exibe opção “Não encontrei” (default true quando há onProofValueChange). */
   allowNotFound?: boolean;
   onReturnMissingProof?: () => void | Promise<void>;
@@ -101,6 +103,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
   proofValue,
   onProofValueChange,
   proofToggleDisabled = false,
+  proofToggleDisabledTitle = null,
   allowNotFound = true,
   onReturnMissingProof,
   returnMissingProofPending = false,
@@ -385,10 +388,20 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
             className="inline-flex rounded-md overflow-hidden border border-slate-700"
             role="group"
             aria-label="Atestado de prova de comportamento"
+            title={
+              proofToggleDisabled
+                ? proofToggleDisabledTitle || undefined
+                : undefined
+            }
           >
             <button
               type="button"
               disabled={proofToggleDisabled}
+              title={
+                proofToggleDisabled
+                  ? proofToggleDisabledTitle || undefined
+                  : undefined
+              }
               onClick={selectSeen}
               className={`px-3 py-1.5 text-xs font-semibold border-r border-slate-700 transition-colors disabled:opacity-40 ${toggleClass(value === 'seen', 'seen')}`}
               data-testid="proof-toggle-seen"
@@ -400,6 +413,11 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
               <button
                 type="button"
                 disabled={proofToggleDisabled}
+                title={
+                  proofToggleDisabled
+                    ? proofToggleDisabledTitle || undefined
+                    : undefined
+                }
                 onClick={selectNotFound}
                 className={`px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${toggleClass(value === 'not_found', 'not_found')}`}
                 data-testid="proof-toggle-not-found"
@@ -411,20 +429,38 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
           </div>
 
           {allowNotFound && value === 'not_found' && onReturnMissingProof && (
-            <button
-              type="button"
-              onClick={() => void onReturnMissingProof()}
-              disabled={returnMissingProofPending || proofToggleDisabled}
-              className="inline-flex items-center gap-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-semibold px-3 py-1.5 rounded transition-colors disabled:opacity-50"
-              data-testid="proof-not-found-return-btn"
+            <span
+              className="inline-flex"
+              title={
+                returnMissingProofPending
+                  ? 'Aguardando devolução…'
+                  : proofToggleDisabled
+                    ? proofToggleDisabledTitle || undefined
+                    : undefined
+              }
             >
-              {returnMissingProofPending ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <RotateCcw className="w-3.5 h-3.5" />
-              )}
-              {PROOF_NOT_FOUND_RETURN_BUTTON_LABEL}
-            </button>
+              <button
+                type="button"
+                onClick={() => void onReturnMissingProof()}
+                disabled={returnMissingProofPending || proofToggleDisabled}
+                title={
+                  returnMissingProofPending
+                    ? 'Aguardando devolução…'
+                    : proofToggleDisabled
+                      ? proofToggleDisabledTitle || undefined
+                      : undefined
+                }
+                className="inline-flex items-center gap-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-semibold px-3 py-1.5 rounded transition-colors disabled:opacity-50"
+                data-testid="proof-not-found-return-btn"
+              >
+                {returnMissingProofPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="w-3.5 h-3.5" />
+                )}
+                {PROOF_NOT_FOUND_RETURN_BUTTON_LABEL}
+              </button>
+            </span>
           )}
         </div>
       )}

@@ -86,4 +86,39 @@ describe('canFlushAdvanceTask', () => {
       reason: null,
     });
   });
+
+  it('advance em repo separado (approveOnly) mesmo com merge gate fechado', () => {
+    expect(
+      canFlushAdvanceTask({
+        proofAttested: true,
+        allDiffsReviewed: true,
+        mrCount: 2,
+        baseOk: true,
+        synced: true,
+        model: 'new',
+        gateAllowed: false,
+        approveOnly: true,
+      }),
+    ).toEqual({
+      action: 'advance',
+      reason: null,
+    });
+  });
+
+  it('skip gate_blocked quando merge gate fecha sem approveOnly', () => {
+    expect(
+      canFlushAdvanceTask({
+        proofAttested: true,
+        allDiffsReviewed: true,
+        mrCount: 1,
+        baseOk: true,
+        synced: true,
+        model: 'new',
+        gateAllowed: false,
+      }),
+    ).toEqual({
+      action: 'skip',
+      reason: 'gate_blocked',
+    });
+  });
 });

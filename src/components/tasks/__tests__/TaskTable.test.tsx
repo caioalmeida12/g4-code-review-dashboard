@@ -1,11 +1,17 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
+import {
+  NuqsTestingAdapter,
+  type OnUrlUpdateFunction,
+} from 'nuqs/adapters/testing';
 import { TaskTable } from '../TaskTable';
 
-const createTestWrapper = (initialParams = '') => {
+const createTestWrapper = (
+  initialParams = '',
+  onUrlUpdate?: OnUrlUpdateFunction,
+) => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -16,12 +22,18 @@ const createTestWrapper = (initialParams = '') => {
 
   return ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <NuqsTestingAdapter searchParams={initialParams}>
+      <NuqsTestingAdapter searchParams={initialParams} onUrlUpdate={onUrlUpdate}>
         {children}
       </NuqsTestingAdapter>
     </QueryClientProvider>
   );
 };
+
+function latestSearchParams(onUrlUpdate: ReturnType<typeof vi.fn<OnUrlUpdateFunction>>) {
+  const calls = onUrlUpdate.mock.calls;
+  expect(calls.length).toBeGreaterThan(0);
+  return calls[calls.length - 1]![0]!.searchParams;
+}
 
 describe('TaskTable Component (Tracer Bullet)', () => {
   it('deve renderizar a tabela de tarefas filtradas por padrão com status code-review', async () => {
@@ -102,5 +114,73 @@ describe('TaskTable Component (Tracer Bullet)', () => {
       'task-row-task-legacy-fe',
       'task-row-task-3',
     ]);
+  });
+
+  it('ao colar um link ClickUp, normaliza a busca, muda para Todos e abre a tarefa', async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    const Wrapper = createTestWrapper('?status=code-review', onUrlUpdate);
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    const input = screen.getByTestId('search-input');
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () => 'https://app.clickup.com/t/3034181/task-1',
+      },
+    });
+
+    await waitFor(() => {
+      expect(input).toHaveValue('task-1');
+    });
+
+    const params = latestSearchParams(onUrlUpdate);
+    expect(params.get('search')).toBe('task-1');
+    expect(params.get('status')).toBe('all');
+    expect(params.get('taskId')).toBe('task-1');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-row-task-1').className).toMatch(/border-l-blue-500/);
+      expect(screen.queryByTestId('task-row-task-3')).not.toBeInTheDocument();
+    });
+  });
+
+  it('ao colar vários links ClickUp, filtra o conjunto e abre a primeira', async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    const Wrapper = createTestWrapper('?status=code-review', onUrlUpdate);
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    const input = screen.getByTestId('search-input');
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () =>
+          [
+            'https://app.clickup.com/t/3034181/task-3',
+            'https://app.clickup.com/t/3034181/task-1',
+          ].join('\n'),
+      },
+    });
+
+    await waitFor(() => {
+      expect(input).toHaveValue('task-3 task-1');
+    });
+
+    const params = latestSearchParams(onUrlUpdate);
+    expect(params.get('search')).toBe('task-3 task-1');
+    expect(params.get('status')).toBe('all');
+    expect(params.get('taskId')).toBe('task-3');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-row-task-3')).toBeInTheDocument();
+      expect(screen.getByTestId('task-row-task-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('task-row-task-2')).not.toBeInTheDocument();
+      expect(screen.getByTestId('task-row-task-3').className).toMatch(/border-l-blue-500/);
+    });
   });
 });

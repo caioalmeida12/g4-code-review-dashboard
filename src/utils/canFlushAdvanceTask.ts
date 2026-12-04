@@ -15,6 +15,8 @@ export interface FlushAdvanceInput {
   synced: boolean;
   model: 'old' | 'new';
   gateAllowed: boolean;
+  /** Repo separado pronto para aprovar+QA (sem merge do CR). */
+  approveOnly?: boolean;
 }
 
 export interface FlushAdvanceResult {
@@ -36,7 +38,7 @@ export function canFlushAdvanceTask(input: FlushAdvanceInput): FlushAdvanceResul
   if (input.model === 'new' && (!input.baseOk || !input.synced)) {
     return { action: 'auto_return', reason: 'base_or_sync' };
   }
-  if (input.model === 'new' && !input.gateAllowed) {
+  if (input.model === 'new' && !input.gateAllowed && !input.approveOnly) {
     return { action: 'skip', reason: 'gate_blocked' };
   }
   return { action: 'advance', reason: null };

@@ -7,6 +7,7 @@ import {
 
 export interface WrongBaseMrInput {
   iid: number;
+  title?: string | null;
   source_branch?: string | null;
   target_branch?: string | null;
   project_path?: string | null;
@@ -42,7 +43,7 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
   const expectedTarget = expectedTargetLabel(taskTitle);
   const { wrongRows, okRows } = useMemo(() => {
     const rows = mrs.map((mr) => {
-      const mismatch = classifyBaseMismatch(taskTitle, mr.target_branch || '');
+      const mismatch = classifyBaseMismatch(taskTitle, mr.target_branch || '', mr);
       return {
         iid: mr.iid,
         source: (mr.source_branch || '').trim() || '(sem source)',

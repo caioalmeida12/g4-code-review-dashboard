@@ -47,10 +47,18 @@ export const handlers = [
     });
   }),
 
+  http.get('*/api/clickup/tasks/by-ids', ({ request }) => {
+    const url = new URL(request.url);
+    const ids = new Set((url.searchParams.get('ids') || '').split(',').filter(Boolean));
+    const tasks = mockClickUpTasks.filter(
+      (task) => ids.has(task.id) || (task.custom_id ? ids.has(task.custom_id) : false),
+    );
+    return HttpResponse.json(tasks);
+  }),
+
   http.get('*/api/clickup/tasks', ({ request }) => {
     const url = new URL(request.url);
     const status = url.searchParams.get('status');
-    const search = url.searchParams.get('search');
 
     let tasks = [...mockClickUpTasks];
 
@@ -64,16 +72,6 @@ export const handlers = [
       const targetStatus = statusMap[status] || status;
       tasks = tasks.filter(
         (task) => task.status.status.toLowerCase() === targetStatus.toLowerCase()
-      );
-    }
-
-    if (search && search.trim() !== '') {
-      const query = search.toLowerCase().trim();
-      tasks = tasks.filter(
-        (task) =>
-          task.name.toLowerCase().includes(query) ||
-          (task.custom_id && task.custom_id.toLowerCase().includes(query)) ||
-          (task.description && task.description.toLowerCase().includes(query))
       );
     }
 

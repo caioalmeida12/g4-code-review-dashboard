@@ -123,4 +123,12 @@ describe('RETURN_REASONS / buildReturnComment', () => {
     expect(text).toMatch(/develop/i);
     expect(text).toMatch(/main|master/i);
   });
+
+  it('comenta mapa atualizado de Antecipar com release e 26.9', () => {
+    const text = buildReturnComment('antecipar_wrong_base');
+    expect(text).toContain('26.6');
+    expect(text).toContain('26.7');
+    expect(text).toContain('26.9');
+    expect(text).toContain('`release`');
+  });
 });

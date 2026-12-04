@@ -35,6 +35,8 @@ export interface ReviewIntentionInput {
   synced: boolean;
   isMixed: boolean;
   hasBackEndOk: boolean;
+  /** false = repo separado / branch antiga: aprovar e mover QA (não mergear). */
+  isFlexPlatformPrimary?: boolean;
 }
 
 export interface ReviewIntentionResult {
@@ -66,6 +68,10 @@ function happyPrimaryId(input: ReviewIntentionInput): ReviewPrimaryActionId {
   if (input.model === 'new') {
     if (!input.pipelineOk || !input.discussionsResolved || !input.synced) {
       return 'return_pipeline';
+    }
+    // Repos separados / branches antigas: só aprovar e avançar QA.
+    if (input.isFlexPlatformPrimary === false) {
+      return 'approve_move_qa';
     }
     return 'merge';
   }
@@ -190,4 +196,54 @@ export function resolveReviewIntention(
       enabled,
     },
   };
+}
+
+/**
+ * Motivo legível quando o CTA primário (avançar/devolver) está desabilitado.
+ * `null` se o botão pode ser clicado.
+ */
+export function explainPrimaryCtaDisabled(
+  intention: ReviewIntentionResult,
+  primaryPending = false,
+): string | null {
+  if (primaryPending) return 'Aguardando conclusão da ação…';
+  if (intention.primary.enabled) return null;
+
+  const { steps } = intention;
+  if (
+    steps.base.status === 'loading' ||
+    steps.diff.status === 'loading' ||
+    steps.pipeline.status === 'loading'
+  ) {
+    return 'Aguardando avaliação dos MRs…';
+  }
+  if (steps.base.status === 'unavailable' || steps.diff.status === 'unavailable') {
+    return 'Sem MR na task — não é possível usar este CTA';
+  }
+
+  const reasons: string[] = [];
+  if (steps.proof.status === 'pending') {
+    reasons.push('marque "Vi a prova na task"');
+  }
+  if (steps.diff.status === 'pending') {
+    reasons.push('marque "Diff revisado"');
+  }
+  if (intention.primary.id === 'merge' && steps.pipeline.status === 'fail') {
+    reasons.push('pipeline/discussões não estão ok');
+  }
+  if (reasons.length === 0) {
+    return 'Checklist incompleto — conclua os passos pendentes';
+  }
+  return `Indisponível: ${reasons.join('; ')}`;
+}
+
+/** Motivo quando o toggle/passo de prova está bloqueado pelo short-circuit. */
+export function explainProofStepLocked(
+  intention: ReviewIntentionResult,
+): string | null {
+  if (!intention.steps.proof.locked) return null;
+  if (intention.steps.base.status === 'fail') {
+    return 'Bloqueado: corrija a base do MR antes de atestar a prova';
+  }
+  return 'Bloqueado pelo checklist — resolva o passo anterior';
 }

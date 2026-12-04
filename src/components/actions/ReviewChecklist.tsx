@@ -16,9 +16,14 @@ import type {
   ReviewPrimaryActionId,
 } from '../../utils/resolveReviewIntention';
 import {
+  explainPrimaryCtaDisabled,
+  explainProofStepLocked,
+} from '../../utils/resolveReviewIntention';
+import {
   proofToggleFromFlags,
   type ProofToggleValue,
 } from '../../utils/proofAttestation';
+import { DisabledTitleWrap } from './DisabledTitleWrap';
 import { TaskCommentsPanel } from './TaskCommentsPanel';
 
 export interface ReviewChecklistProps {
@@ -154,6 +159,9 @@ export const ReviewChecklist: React.FC<ReviewChecklistProps> = ({
 }) => {
   const [othersOpen, setOthersOpen] = useState(false);
   const { steps, primary, shortCircuit } = intention;
+  const primaryDisabled = !primary.enabled || primaryPending;
+  const primaryDisabledTitle = explainPrimaryCtaDisabled(intention, primaryPending);
+  const proofLockedTitle = explainProofStepLocked(intention);
 
   const pendingCount = [
     steps.base.status,
@@ -205,12 +213,16 @@ export const ReviewChecklist: React.FC<ReviewChecklistProps> = ({
         <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
           {STEP_LABELS.proof}
         </p>
-        <div className={steps.proof.locked ? 'opacity-40' : undefined}>
+        <div
+          className={steps.proof.locked ? 'opacity-40' : undefined}
+          title={proofLockedTitle || undefined}
+        >
           <TaskCommentsPanel
             taskId={taskId}
             taskUrl={taskUrl}
             proofValue={proofToggleFromFlags(proofAttested, proofNotFound)}
             proofToggleDisabled={steps.proof.locked}
+            proofToggleDisabledTitle={proofLockedTitle}
             onProofValueChange={handleProofValueChange}
           />
         </div>
@@ -282,20 +294,23 @@ export const ReviewChecklist: React.FC<ReviewChecklistProps> = ({
   }) => (
     <div className="pt-2 border-t border-slate-800 space-y-2">
       {includePrimary && (
-        <button
-          type="button"
-          disabled={!primary.enabled || primaryPending}
-          onClick={() => onPrimaryAction(primary.id)}
-          className={`inline-flex items-center gap-1.5 text-xs text-white font-semibold px-3 py-1.5 rounded transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed ${primaryButtonClass(primary.id)}`}
-          data-testid="checklist-primary-cta"
-        >
-          {primaryPending ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <PrimaryIcon id={primary.id} />
-          )}
-          {primary.label}
-        </button>
+        <DisabledTitleWrap disabled={primaryDisabled} title={primaryDisabledTitle}>
+          <button
+            type="button"
+            disabled={primaryDisabled}
+            title={primaryDisabledTitle || undefined}
+            onClick={() => onPrimaryAction(primary.id)}
+            className={`inline-flex items-center gap-1.5 text-xs text-white font-semibold px-3 py-1.5 rounded transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed ${primaryButtonClass(primary.id)}`}
+            data-testid="checklist-primary-cta"
+          >
+            {primaryPending ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <PrimaryIcon id={primary.id} />
+            )}
+            {primary.label}
+          </button>
+        </DisabledTitleWrap>
       )}
 
       {otherActionIds.length > 0 && (
@@ -453,20 +468,27 @@ export const ReviewChecklist: React.FC<ReviewChecklistProps> = ({
             </label>
           )}
 
-        <button
-          type="button"
-          disabled={!primary.enabled || primaryPending}
-          onClick={() => onPrimaryAction(primary.id)}
-          className={`ml-auto inline-flex items-center gap-1.5 text-xs text-white font-semibold px-3 py-1.5 rounded transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed ${primaryButtonClass(primary.id)}`}
-          data-testid="checklist-primary-cta"
+        <DisabledTitleWrap
+          disabled={primaryDisabled}
+          title={primaryDisabledTitle}
+          className="ml-auto inline-flex"
         >
-          {primaryPending ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <PrimaryIcon id={primary.id} />
-          )}
-          {primary.label}
-        </button>
+          <button
+            type="button"
+            disabled={primaryDisabled}
+            title={primaryDisabledTitle || undefined}
+            onClick={() => onPrimaryAction(primary.id)}
+            className={`inline-flex items-center gap-1.5 text-xs text-white font-semibold px-3 py-1.5 rounded transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed ${primaryButtonClass(primary.id)}`}
+            data-testid="checklist-primary-cta"
+          >
+            {primaryPending ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <PrimaryIcon id={primary.id} />
+            )}
+            {primary.label}
+          </button>
+        </DisabledTitleWrap>
       </div>
     </div>
   );

@@ -23,6 +23,7 @@ import {
   FLUSH_CHECKLIST_STATUS_LABEL,
   type FlushChecklistStatus,
 } from '../../utils/flushChecklistPreflight';
+import { buildCrActionContext } from '../../utils/crActionContext';
 import { logCrAction } from '../../utils/logCrAction';
 import { Zap, X, Loader2, CheckCircle2, Play, Layers, Clock, ShieldAlert } from 'lucide-react';
 
@@ -221,6 +222,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               synced: readiness.synced,
               model: 'new',
               gateAllowed: readiness.gate.allowed,
+              approveOnly: readiness.gate.approveOnly === true,
             });
 
             if (flushDecision.action === 'skip') {
@@ -254,6 +256,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                 (!readiness.synced ? 'mr_not_synced' : 'other');
               const wrongBases = listWrongBaseBranches(task.name, mrs);
               await returnWithReasonMutation.mutateAsync({
+                ...buildCrActionContext({ task }),
                 taskId: task.id,
                 reasonId,
                 wrongBases,
@@ -271,8 +274,34 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               continue;
             }
 
+            // Repo separado / branch antiga: só aprovar + Homolog QA (QA mergeia).
+            if (readiness.gate.approveOnly) {
+              for (const mr of mrs) {
+                if (mr.iid == null) continue;
+                await approveMRMutation.mutateAsync({
+                  ...buildCrActionContext({ task, mr }),
+                  mrIid: mr.iid,
+                  projectPath: mr.project_path,
+                  taskId: task.id,
+                });
+              }
+              await updateStatusMutation.mutateAsync({ taskId: task.id, status: 'qa' });
+              advancedCount++;
+              newLogs.push({
+                taskId: task.id,
+                customId,
+                taskName: task.name,
+                type: 'advanced',
+                message: 'Modelo novo: repo separado aprovado → Homolog QA (sem merge)',
+                details: readiness.gate.reason || 'Repos separados: só aprovar; QA mergeia.',
+              });
+              setLogs([...newLogs]);
+              continue;
+            }
+
             if (readiness.primaryMr) {
               await mergeMRMutation.mutateAsync({
+                ...buildCrActionContext({ task, mr: readiness.primaryMr }),
                 mrIid: readiness.primaryMr.iid,
                 projectPath: readiness.primaryMr.project_path,
                 squash: readiness.squash,
@@ -287,8 +316,8 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                 customId,
                 taskName: task.name,
                 type: 'advanced',
-                message: 'Modelo novo: MR mergeada (cr-ok)',
-                details: `Squash=${readiness.squash}. Sem mover para QA.`,
+                message: 'Modelo novo: MR mergeada (cr-ok) → Homolog QA',
+                details: `Squash=${readiness.squash}. flex-platform: avança Homolog QA.`,
               });
             }
           } catch (err: any) {
@@ -349,6 +378,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
         if (conflictingMRs.length > 0 || task.has_conflicts) {
           await returnToCorrectionMutation.mutateAsync({
+            ...buildCrActionContext({ task }),
             taskId: task.id,
             conflictingMRs: conflictingMRs.length > 0 ? conflictingMRs : undefined,
           });
@@ -376,7 +406,10 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
           if (pipelineStatus === 'success') {
             if (!isMixed || hasBackEndOk) {
-              await approveMRMutation.mutateAsync({ mrIid });
+              await approveMRMutation.mutateAsync({
+                ...buildCrActionContext({ task, mr }),
+                mrIid,
+              });
               taskAdvanced = true;
             }
           } else if (pipelineStatus === 'running' || pipelineStatus === 'pending') {
@@ -384,7 +417,11 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           } else {
             // Pipeline falhada, cancelada ou não rodou -> Acionar/Reiniciar Pipeline no GitLab (se ativado)
             if (runPipelines) {
-              await retryPipelineMutation.mutateAsync({ mrIid, projectPath: mr.project_path });
+              await retryPipelineMutation.mutateAsync({
+                ...buildCrActionContext({ task, mr }),
+                mrIid,
+                projectPath: mr.project_path,
+              });
               taskRetried = true;
               retriedMRCount++;
             }
@@ -395,6 +432,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           await updateStatusMutation.mutateAsync({ taskId: task.id, status: 'qa' });
           await logCrAction({
             action: 'flush_advance',
+            ...buildCrActionContext({ task }),
             taskId: task.id,
             taskCustomId: customId,
             taskName: task.name,
@@ -807,25 +845,43 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               {isFinished ? 'Fechar' : 'Cancelar'}
             </button>
 
-            <button
-              type="button"
-              onClick={handleStartFlush}
-              disabled={isProcessing || candidateTasks.length === 0}
-              data-testid="start-flush-btn"
-              className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center gap-2 transition-colors shadow-lg shadow-amber-600/20 disabled:opacity-50"
+            <span
+              className="inline-flex"
+              title={
+                isProcessing
+                  ? 'Flush em andamento…'
+                  : candidateTasks.length === 0
+                    ? 'Nenhuma tarefa candidata para flush'
+                    : undefined
+              }
             >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Processando Flush...
-                </>
-              ) : (
-                <>
-                  <Zap className="w-3.5 h-3.5 fill-white" />
-                  {isFinished ? 'Executar Novamente' : 'Iniciar Flush'}
-                </>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={handleStartFlush}
+                disabled={isProcessing || candidateTasks.length === 0}
+                title={
+                  isProcessing
+                    ? 'Flush em andamento…'
+                    : candidateTasks.length === 0
+                      ? 'Nenhuma tarefa candidata para flush'
+                      : undefined
+                }
+                data-testid="start-flush-btn"
+                className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center gap-2 transition-colors shadow-lg shadow-amber-600/20 disabled:opacity-50"
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Processando Flush...
+                  </>
+                ) : (
+                  <>
+                    <Zap className="w-3.5 h-3.5 fill-white" />
+                    {isFinished ? 'Executar Novamente' : 'Iniciar Flush'}
+                  </>
+                )}
+              </button>
+            </span>
           </div>
         </div>
       </div>

@@ -1,10 +1,14 @@
+import { useMemo } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import type { ClickUpTask, TaskFilterParams } from '../../types/task';
 import type { ClickUpCommentPreview } from '../../utils/clickupComments';
+import { parseClickUpTaskRefs } from '../../utils/parseClickUpTaskRefs';
+
+export type TaskServerFilters = Omit<TaskFilterParams, 'search'>;
 
 export const taskQueryKeys = {
   all: ['tasks'] as const,
-  list: (filters: TaskFilterParams) => [...taskQueryKeys.all, 'list', filters] as const,
+  list: (filters: TaskServerFilters) => [...taskQueryKeys.all, 'list', filters] as const,
   detail: (id: string) => [...taskQueryKeys.all, 'detail', id] as const,
   comments: (id: string) => [...taskQueryKeys.all, 'comments', id] as const,
 };
@@ -19,10 +23,43 @@ function getApiBaseUrl(): string {
   return '';
 }
 
-async function fetchClickUpTasks(filters: TaskFilterParams): Promise<ClickUpTask[]> {
+function taskMatchesRef(task: ClickUpTask, ref: string): boolean {
+  const needle = ref.toLowerCase();
+  return task.id?.toLowerCase() === needle || task.custom_id?.toLowerCase() === needle;
+}
+
+export function filterTasksBySearch(tasks: ClickUpTask[], search?: string): ClickUpTask[] {
+  if (!search?.trim()) return tasks;
+
+  const refs = parseClickUpTaskRefs(search);
+  if (refs.length > 0) {
+    return tasks.filter((task) => refs.some((ref) => taskMatchesRef(task, ref)));
+  }
+
+  const q = search.toLowerCase().trim();
+  return tasks.filter(
+    (task) =>
+      task.name?.toLowerCase().includes(q) ||
+      task.custom_id?.toLowerCase().includes(q) ||
+      task.id?.toLowerCase().includes(q) ||
+      task.tags?.some((tag) => tag.name?.toLowerCase().includes(q)),
+  );
+}
+
+export function mergeTasksById(listTasks: ClickUpTask[], explicitTasks: ClickUpTask[]): ClickUpTask[] {
+  const seen = new Set<string>();
+  const merged: ClickUpTask[] = [];
+  for (const task of [...explicitTasks, ...listTasks]) {
+    if (!task?.id || seen.has(task.id)) continue;
+    seen.add(task.id);
+    merged.push(task);
+  }
+  return merged;
+}
+
+async function fetchClickUpTasks(filters: TaskServerFilters): Promise<ClickUpTask[]> {
   const queryParams = new URLSearchParams();
   if (filters.status) queryParams.set('status', filters.status);
-  if (filters.search) queryParams.set('search', filters.search);
 
   const baseUrl = getApiBaseUrl();
 
@@ -39,21 +76,51 @@ async function fetchClickUpTasks(filters: TaskFilterParams): Promise<ClickUpTask
   return response.json();
 }
 
+async function fetchTasksByIds(ids: string[]): Promise<ClickUpTask[]> {
+  if (ids.length === 0) return [];
+  const queryParams = new URLSearchParams();
+  queryParams.set('ids', ids.join(','));
+  const baseUrl = getApiBaseUrl();
+  const response = await fetch(`${baseUrl}/api/clickup/tasks/by-ids?${queryParams.toString()}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({} as { error?: string }));
+    throw new Error(body?.error || 'Falha ao buscar tarefas por id no ClickUp');
+  }
+  return response.json();
+}
+
 export const useTasks = (filters: TaskFilterParams = {}) => {
+  const { search, ...serverFilters } = filters;
+  const refs = useMemo(() => parseClickUpTaskRefs(search || '').slice(0, 30), [search]);
   const query = useQuery({
-    queryKey: taskQueryKeys.list(filters),
-    queryFn: () => fetchClickUpTasks(filters),
+    queryKey: taskQueryKeys.list(serverFilters),
+    queryFn: () => fetchClickUpTasks(serverFilters),
+    enabled: refs.length === 0,
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 5,
   });
+  const byIdQuery = useQuery({
+    queryKey: [...taskQueryKeys.all, 'by-ids', [...refs].sort()],
+    queryFn: () => fetchTasksByIds(refs),
+    enabled: refs.length > 0,
+    staleTime: 1000 * 60 * 5,
+  });
+
+  const tasks = useMemo(() => {
+    const explicit = refs.length > 0 ? (byIdQuery.data ?? []) : [];
+    return filterTasksBySearch(mergeTasksById(query.data ?? [], explicit), search);
+  }, [query.data, byIdQuery.data, refs, search]);
 
   return {
-    tasks: query.data ?? [],
-    isLoading: query.isLoading,
-    isFetching: query.isFetching,
-    isError: query.isError,
-    error: query.error,
-    refetch: query.refetch,
+    tasks,
+    isLoading: tasks.length === 0 && (query.isFetching || byIdQuery.isFetching),
+    isFetching: query.isFetching || byIdQuery.isFetching,
+    isError: tasks.length === 0 && (query.isError || byIdQuery.isError),
+    error: byIdQuery.error || query.error,
+    refetch: () => {
+      void byIdQuery.refetch();
+      return query.refetch();
+    },
   };
 };
 

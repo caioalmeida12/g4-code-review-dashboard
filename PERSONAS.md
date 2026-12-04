@@ -17,7 +17,7 @@ Bloqueio absoluto (ex.: base errada) faz **short-circuit**: passos seguintes ina
 
 A **intenção** escolhe um CTA primário no fim; **Outras opções** fica em disclosure de baixa hierarquia. Confirmação é um **resumo curto**, não o painel de checkboxes legado.
 
-**flex-platform:** o CR **mergeia** a MR (CTA Merge / flush), mesmo com tags FE/BE legadas. **Repos separados:** só **aprovam** no GitLab; QA mergeia.
+**flex-platform:** o CR **mergeia** a MR (CTA Merge / flush), mesmo com tags FE/BE legadas, e **avança a task para Homolog QA** (`cr-ok` + status). **Repos separados:** só **aprovam** no GitLab; QA mergeia.
 
 **Squash no merge:** padrão **com squash** quando a source é feature/bugfix. **Sem squash** se source (ou source+target) for branch protected (`main`, `develop`, `pre-release`, `release`, `lts`, `legacy`) — ex.: `pre-release`→`develop`.
 

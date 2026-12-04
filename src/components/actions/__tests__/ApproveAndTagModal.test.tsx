@@ -54,7 +54,7 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
     expect(screen.getByTestId('tag-select')).toHaveValue('cr-front-end-ok');
   });
 
-  it('bloqueia aprovação e mostra banner quando MR mira master', async () => {
+  it('bloqueia aprovação e mostra banner quando flex-platform mira master', async () => {
     server.use(
       http.get('*/api/gitlab/tasks/task-legacy-fe/mrs', () =>
         HttpResponse.json([
@@ -64,7 +64,9 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
             title: 'MR master',
             description: '',
             state: 'opened',
-            web_url: 'https://gitlab.g4.com/-/merge_requests/101',
+            project_path: 'desenvolvimento/flex-platform',
+            web_url:
+              'https://git.g4flex.com.br:8081/desenvolvimento/flex-platform/-/merge_requests/101',
             source_branch: 'feat/x',
             target_branch: 'master',
             author: { name: 'Dev', username: 'dev' },
@@ -91,6 +93,51 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
       expect(screen.getByTestId('base-mismatch-banner')).toBeInTheDocument();
     });
     expect(screen.getByTestId('confirm-approve-btn')).toBeDisabled();
+    expect(screen.getByTestId('confirm-approve-btn')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/Base do MR incorreta/i),
+    );
+  });
+
+  it('não bloqueia repo separado mirando master (mapa só no flex-platform)', async () => {
+    server.use(
+      http.get('*/api/gitlab/tasks/task-legacy-fe/mrs', () =>
+        HttpResponse.json([
+          {
+            id: 467,
+            iid: 467,
+            title: 'MR legado main',
+            description: '',
+            state: 'opened',
+            project_path: 'desenvolvimento/crm-service',
+            web_url:
+              'https://git.g4flex.com.br:8081/desenvolvimento/crm-service/-/merge_requests/467',
+            source_branch: 'feat/sla',
+            target_branch: 'main',
+            author: { name: 'Dev', username: 'dev' },
+            pipeline: { id: 1, status: 'success', web_url: '' },
+          },
+        ]),
+      ),
+    );
+
+    const Wrapper = createTestWrapper();
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="task-legacy-fe"
+        taskCustomId="LEG001"
+        mrIid={467}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('confirm-approve-btn')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('base-mismatch-banner')).not.toBeInTheDocument();
   });
 
   it('devolve pedindo prova com comentário pronto no ClickUp', async () => {
@@ -194,9 +241,11 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
 
     const confirmCheckbox = screen.getByTestId('confirm-pipeline-checkbox');
     await user.click(confirmCheckbox);
+    expect(confirmCheckbox).toBeChecked();
 
-    expect(submitBtn).not.toBeDisabled();
-    await user.click(submitBtn);
+    const enabledSubmit = screen.getByTestId('confirm-approve-btn');
+    expect(enabledSubmit).not.toBeDisabled();
+    await user.click(enabledSubmit);
 
     await waitFor(() => {
       expect(handleSuccess).toHaveBeenCalled();
