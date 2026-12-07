@@ -4,8 +4,23 @@ import { mockGitLabMRs, mockMRDiffs, mockMRPipelines } from './mockMRs';
 import { mockCrActionsResponse } from './mockActivity';
 import type { CrActionType } from '../../types/crAction';
 import { buildCrActionStats, filterCrActions } from '../../utils/crActionStats';
+import { DEFAULT_BRANCH_MAP_RULES, type BranchMapConfig, type BranchMapRule } from '../../types/branchMap';
 
 const mockViewedFilesStore = new Map<number, Set<string>>();
+
+function defaultBranchMap(): BranchMapConfig {
+  return {
+    rules: DEFAULT_BRANCH_MAP_RULES.map((rule) => ({ ...rule, branches: [...rule.branches] })),
+    updatedAt: '2026-12-02T00:00:00.000Z',
+    sourceNote: 'Mapa vigente (02/12/2026)',
+  };
+}
+
+let mockBranchMap = defaultBranchMap();
+
+export function resetMockBranchMap(): void {
+  mockBranchMap = defaultBranchMap();
+}
 
 export function clearMockViewedFilesStore(): void {
   mockViewedFilesStore.clear();
@@ -33,6 +48,26 @@ export const handlers = [
         days: filters.days || 7,
       },
     });
+  }),
+
+  http.get('*/api/config/branch-map', () => HttpResponse.json(mockBranchMap)),
+
+  http.put('*/api/config/branch-map', async ({ request }) => {
+    const body = (await request.json()) as { rules?: BranchMapRule[]; sourceNote?: string };
+    if (!Array.isArray(body.rules) || body.rules.length === 0) {
+      return HttpResponse.json({ error: 'rules inválidas' }, { status: 400 });
+    }
+    mockBranchMap = {
+      rules: body.rules,
+      updatedAt: '2026-12-07T12:00:00.000Z',
+      sourceNote: body.sourceNote,
+    };
+    return HttpResponse.json(mockBranchMap);
+  }),
+
+  http.delete('*/api/config/branch-map', () => {
+    mockBranchMap = defaultBranchMap();
+    return HttpResponse.json(mockBranchMap);
   }),
 
   http.post('*/api/cr-actions', async ({ request }) => {
@@ -102,6 +137,11 @@ export const handlers = [
   http.post('*/api/gitlab/mrs/:mrIid/approve', ({ params }) => {
     const mrIid = Number(params.mrIid);
     return HttpResponse.json({ approved: true, mrIid });
+  }),
+
+  http.post('*/api/gitlab/mrs/:mrIid/pipeline/retry', ({ params }) => {
+    const mrIid = Number(params.mrIid);
+    return HttpResponse.json({ success: true, mrIid, status: 'pending' });
   }),
 
   http.post('*/api/gitlab/mrs/:mrIid/merge', async ({ params, request }) => {

@@ -60,7 +60,7 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
 
   if (loading && mrs.length === 0) {
     return (
-      <p className={`text-sm text-slate-400 inline-flex items-center gap-1.5 ${className}`}>
+      <p className={`text-sm text-muted-foreground inline-flex items-center gap-1.5 ${className}`}>
         <Loader2 className="w-3.5 h-3.5 animate-spin" />
         Carregando MRs…
       </p>
@@ -70,7 +70,7 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
   if (wrongRows.length === 0) {
     return (
       <div className={`space-y-1 ${className}`} data-testid={`${testIdPrefix}-no-wrong`}>
-        <p className="text-sm text-slate-200">
+        <p className="text-sm text-foreground">
           Nenhum MR fora de{' '}
           <code className="text-emerald-300" data-testid={`${testIdPrefix}-expected-target`}>
             {expectedTarget}
@@ -83,24 +83,24 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
 
   return (
     <div className={`space-y-3 ${className}`} data-testid={`${testIdPrefix}-mr-list`}>
-      <p className="text-sm text-slate-100 leading-snug">
+      <p className="text-sm text-foreground leading-snug">
         {wrongRows.length === 1 ? (
           <>
-            <span className="font-semibold text-amber-200">MR !{wrongRows[0].iid}</span>
+            <span className="font-semibold text-amber-600 dark:text-amber-200">MR !{wrongRows[0].iid}</span>
             {wrongRows[0].project ? (
-              <span className="text-slate-400"> ({wrongRows[0].project})</span>
+              <span className="text-muted-foreground"> ({wrongRows[0].project})</span>
             ) : null}{' '}
-            mira <code className="text-rose-300">{wrongRows[0].target}</code>
+            mira <code className="text-rose-600 dark:text-rose-300">{wrongRows[0].target}</code>
             {' — '}
             deveria ser{' '}
-            <code className="text-emerald-300" data-testid={`${testIdPrefix}-expected-target`}>
+            <code className="text-emerald-600 dark:text-emerald-300" data-testid={`${testIdPrefix}-expected-target`}>
               {expectedTarget}
             </code>
           </>
         ) : (
           <>
-            <span className="font-semibold text-amber-200">{wrongRows.length} MRs</span> fora de{' '}
-            <code className="text-emerald-300" data-testid={`${testIdPrefix}-expected-target`}>
+            <span className="font-semibold text-amber-600 dark:text-amber-200">{wrongRows.length} MRs</span> fora de{' '}
+            <code className="text-emerald-600 dark:text-emerald-300" data-testid={`${testIdPrefix}-expected-target`}>
               {expectedTarget}
             </code>
           </>
@@ -109,7 +109,7 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
 
       {wrongRows.length === 1 ? (
         <p
-          className="text-xs text-slate-500 font-mono"
+          className="text-xs text-muted-foreground font-mono"
           data-testid={`${testIdPrefix}-mr-${wrongRows[0].iid}`}
           data-base-ok="false"
         >
@@ -120,16 +120,16 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
           {wrongRows.map((row) => (
             <li
               key={row.iid}
-              className="text-sm text-slate-200"
+              className="text-sm text-foreground"
               data-testid={`${testIdPrefix}-mr-${row.iid}`}
               data-base-ok="false"
             >
-              <span className="font-semibold text-amber-200">MR !{row.iid}</span>
+              <span className="font-semibold text-amber-600 dark:text-amber-200">MR !{row.iid}</span>
               {row.project ? (
-                <span className="text-slate-500 text-xs"> · {row.project}</span>
+                <span className="text-muted-foreground text-xs"> · {row.project}</span>
               ) : null}
-              <div className="text-xs text-slate-400 font-mono mt-0.5">
-                {row.source} → <span className="text-rose-300">{row.target}</span>
+              <div className="text-xs text-muted-foreground font-mono mt-0.5">
+                {row.source} → <span className="text-rose-600 dark:text-rose-300">{row.target}</span>
               </div>
             </li>
           ))}
@@ -141,7 +141,7 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
           <button
             type="button"
             onClick={() => setShowOkMrs((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-300"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
             data-testid={`${testIdPrefix}-ok-mrs-toggle`}
           >
             {showOkMrs ? (
@@ -156,7 +156,7 @@ export const WrongBaseSummary: React.FC<WrongBaseSummaryProps> = ({
               {okRows.map((row) => (
                 <li
                   key={row.iid}
-                  className="text-xs text-slate-500 font-mono"
+                  className="text-xs text-muted-foreground font-mono"
                   data-testid={`${testIdPrefix}-mr-${row.iid}`}
                   data-base-ok="true"
                 >

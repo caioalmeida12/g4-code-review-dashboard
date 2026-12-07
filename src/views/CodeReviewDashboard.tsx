@@ -8,9 +8,12 @@ import { ApproveAndTagModal } from '../components/actions/ApproveAndTagModal';
 import { DevolverModal } from '../components/actions/DevolverModal';
 import { BatchActionsBar } from '../components/actions/BatchActionsBar';
 import { FlushModal } from '../components/actions/FlushModal';
+import { BranchMapModal } from '../components/actions/BranchMapModal';
+import { useBranchMap } from '../hooks/entities/useBranchMap';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AppPage } from '../hooks/useAppPage';
 import type { ReturnReasonId } from '../utils/mergePolicy';
+import { GitPullRequest } from 'lucide-react';
 
 interface CodeReviewDashboardProps {
   page?: AppPage;
@@ -27,10 +30,12 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
     search,
   });
   const queryClient = useQueryClient();
+  useBranchMap();
 
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [isFlushOpen, setIsFlushOpen] = useState<boolean>(false);
+  const [isBranchMapOpen, setIsBranchMapOpen] = useState(false);
   const [modalTask, setModalTask] = useState<{
     mode: 'approve' | 'reject';
     taskId: string;
@@ -91,34 +96,25 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
   const isViewingDiff = Boolean(mrId);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+    <div className="h-dvh bg-background text-foreground flex flex-col font-sans overflow-hidden">
       <Header
         taskCount={tasks.length}
         isFetching={isFetching}
         onRefresh={handleRefresh}
         onOpenFlushModal={() => setIsFlushOpen(true)}
+        onOpenBranchMap={() => setIsBranchMapOpen(true)}
         page={page}
         onChangePage={onChangePage}
       />
 
-      <main className="flex-1 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-hidden">
-        {/* Left Column: Task Table */}
+      <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden bg-background">
         {!(isViewingDiff && isExpanded) && (
-          <div className={`${isViewingDiff ? 'lg:col-span-4' : 'lg:col-span-5'} flex flex-col h-[calc(100vh-6rem)] transition-all`}>
+          <div className="w-full lg:w-[380px] xl:w-[410px] shrink-0 border-b lg:border-b-0 lg:border-r bg-sidebar flex flex-col min-h-0 max-lg:max-h-[46%]">
             <TaskTable />
           </div>
         )}
 
-        {/* Right Column: Task Detail Panel & MR Diff */}
-        <div
-          className={`${
-            isViewingDiff && isExpanded
-              ? 'lg:col-span-12'
-              : isViewingDiff
-              ? 'lg:col-span-8'
-              : 'lg:col-span-7'
-          } flex flex-col h-[calc(100vh-6rem)] overflow-hidden transition-all relative`}
-        >
+        <div className="flex-1 min-w-0 bg-background flex flex-col min-h-0 overflow-hidden">
           {selectedTask ? (
             <TaskDetailPanel
               onOpenApproveModal={handleOpenApproveModal}
@@ -128,13 +124,12 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
               onToggleExpand={() => setIsExpanded(!isExpanded)}
             />
           ) : (
-            <div className="h-full bg-slate-900 border border-slate-800 rounded-xl flex items-center justify-center text-slate-500 p-8 text-center">
-              <div>
-                <p className="font-semibold text-slate-400 mb-1">Nenhuma tarefa selecionada</p>
-                <p className="text-xs">
-                  Selecione uma tarefa na tabela à esquerda para visualizar detalhes, MRs e diffs de código.
-                </p>
-              </div>
+            <div className="flex-1 flex flex-col items-center justify-center gap-2 px-8 text-center">
+              <GitPullRequest className="size-8 text-muted-foreground/45" strokeWidth={1.5} />
+              <p className="text-sm font-medium text-foreground">Nenhuma tarefa selecionada</p>
+              <p className="text-xs text-muted-foreground max-w-[240px] leading-relaxed">
+                Escolha uma tarefa na fila para revisar os merge requests.
+              </p>
             </div>
           )}
         </div>
@@ -178,6 +173,8 @@ export const CodeReviewDashboard: React.FC<CodeReviewDashboardProps> = ({
         onClose={() => setIsFlushOpen(false)}
         onSuccess={() => handleRefresh()}
       />
+
+      <BranchMapModal isOpen={isBranchMapOpen} onClose={() => setIsBranchMapOpen(false)} />
 
       {/* Floating Batch Actions Bar */}
       <BatchActionsBar

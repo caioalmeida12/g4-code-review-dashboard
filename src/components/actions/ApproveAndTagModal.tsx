@@ -10,7 +10,7 @@ import {
   useReturnWithReason,
 } from '../../hooks/entities/useCRActions';
 import { useTaskMRs, useMRPipeline } from '../../hooks/entities/useMRs';
-import { useTasks } from '../../hooks/entities/useTasks';
+import { useTaskComments, useTasks } from '../../hooks/entities/useTasks';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getMRProjectName, isFlexPlatformMr } from '../../utils/mrUtils';
 import { shouldSquash } from '../../utils/mergePolicy';
@@ -20,8 +20,14 @@ import {
   listWrongBaseBranches,
 } from '../../utils/baseClassification';
 import { buildReturnComment, mismatchToReturnReason } from '../../utils/mergePolicy';
-import { PROOF_ATTESTED_AUDIT_COMMENT } from '../../utils/proofAttestation';
-import { isProofAttestedInSession } from '../../utils/proofAttestationSession';
+import {
+  hasProofAttestedComment,
+  PROOF_ATTESTED_AUDIT_COMMENT,
+} from '../../utils/proofAttestation';
+import {
+  isProofAttestedInSession,
+  setProofAttestedInSession,
+} from '../../utils/proofAttestationSession';
 import { buildCrActionContext } from '../../utils/crActionContext';
 import { ProofAttestationBlock } from './ProofAttestationBlock';
 import { BaseMismatchBanner } from './BaseMismatchBanner';
@@ -89,6 +95,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
   const needsBackendOk = isMixed && !hasBackEndOk;
 
   const { mrs: taskMrs, isLoading: isMRsLoading } = useTaskMRs(taskId);
+  const { comments: taskComments } = useTaskComments(taskId, isOpen && Boolean(taskId));
   const targetMr = mrIid ? taskMrs.find((m) => m.iid === mrIid) || taskMrs[0] : taskMrs[0];
   const effectiveMrIid = mrIid || targetMr?.iid;
   const targetIsFlexPlatform = isFlexPlatformMr(targetMr);
@@ -126,10 +133,22 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
     }
     setConfirmUnfinishedPipeline(false);
     setConfirmMissingBackend(false);
-    setProofAttested(
-      !isReject && slimConfirm ? isProofAttestedInSession(taskId) : false,
-    );
-  }, [mode, isReject, taskId, isOpen, needsBackendOk, initialWithoutAdvancing, slimConfirm]);
+    const fromSession = !isReject && slimConfirm ? isProofAttestedInSession(taskId) : false;
+    const fromClickUp = !isReject && hasProofAttestedComment(taskComments);
+    setProofAttested(fromSession || fromClickUp);
+    if (fromClickUp) {
+      setProofAttestedInSession(taskId, true);
+    }
+  }, [
+    mode,
+    isReject,
+    taskId,
+    isOpen,
+    needsBackendOk,
+    initialWithoutAdvancing,
+    slimConfirm,
+    taskComments,
+  ]);
 
   const handleWithoutAdvancingToggle = (checked: boolean) => {
     setWithoutAdvancing(checked);
@@ -363,7 +382,18 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           });
         }
       }
-      if (!isReject && proofAttested) {
+      const mrsToApprove = mrIid
+        ? taskMrs.filter((m) => m.iid === mrIid)
+        : taskMrs;
+      const willMergeFlexPlatform =
+        approveMr && mrsToApprove.some((m) => isFlexPlatformMr(m));
+
+      if (
+        !isReject &&
+        proofAttested &&
+        !hasProofAttestedComment(taskComments) &&
+        !willMergeFlexPlatform
+      ) {
         await postCommentMutation
           .mutateAsync({ taskId, commentText: PROOF_ATTESTED_AUDIT_COMMENT })
           .catch((err) => {
@@ -373,10 +403,6 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
       // 4. GitLab: flex-platform → merge; demais repos → só approve
       if (approveMr) {
-        const mrsToApprove = mrIid
-          ? taskMrs.filter((m) => m.iid === mrIid)
-          : taskMrs;
-
         for (const m of mrsToApprove) {
           if (!m.iid) continue;
           if (isFlexPlatformMr(m)) {
@@ -416,12 +442,12 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+      className="cr-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       data-testid="approve-modal"
     >
-      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md shadow-2xl overflow-hidden text-slate-100">
+      <div className="cr-modal-panel bg-card border rounded-xl w-full max-w-md shadow-2xl overflow-hidden text-foreground">
         {/* Header */}
-        <div className="p-4 border-b border-slate-800 bg-slate-950/50 flex items-center justify-between">
+        <div className="p-4 border-b border bg-muted/50 flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-sm">
             {isReject ? (
               <>
@@ -438,7 +464,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-200 p-1 rounded-lg transition-colors"
+            className="text-muted-foreground hover:text-foreground p-1 rounded-lg transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -447,13 +473,13 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           {(isMRsLoading || isPipelineDataLoading) && (
-            <div className="p-3 bg-blue-950/60 border border-blue-800 rounded text-blue-300 flex items-center gap-2">
+            <div className="p-3 bg-primary/10 border-primary/40 rounded text-blue-600 dark:text-blue-400 flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               Carregando dados dos Merge Requests e status da pipeline…
             </div>
           )}
           {errorMsg && (
-            <div className="p-3 bg-rose-950/60 border border-rose-800 rounded text-rose-300">
+            <div className="p-3 bg-rose-950/60 border-rose-800 rounded text-rose-300">
               {errorMsg}
             </div>
           )}
@@ -471,11 +497,11 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
           {slimConfirm && !isReject ? (
             <div
-              className="space-y-2 bg-slate-950/40 p-3 rounded-lg border border-emerald-800/40"
+              className="space-y-2 bg-muted/40 p-3 rounded-lg border-emerald-800/40"
               data-testid="approve-slim-summary"
             >
-              <p className="text-slate-100 font-semibold text-xs">Confirmar intenção</p>
-              <ul className="text-slate-300 space-y-1 list-disc list-inside">
+              <p className="text-foreground font-semibold text-xs">Confirmar intenção</p>
+              <ul className="text-foreground space-y-1 list-disc list-inside">
                 <li>
                   Tag <span className="font-mono text-emerald-300">{selectedTag}</span>
                 </li>
@@ -506,7 +532,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
 
           {/* Action Checkboxes */}
           <div
-            className={`space-y-3 bg-slate-950/40 p-3 rounded-lg border border-slate-800/60 ${
+            className={`space-y-3 bg-muted/40 p-3 rounded-lg border/60 ${
               slimConfirm && !isReject ? 'hidden' : ''
             }`}
           >
@@ -526,19 +552,19 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
             )}
 
             {!isReject && (
-              <label className="flex items-start gap-3 cursor-pointer pb-2.5 border-b border-slate-800/60">
+              <label className="flex items-start gap-3 cursor-pointer pb-2.5 border-b border/60">
                 <input
                   type="checkbox"
                   checked={withoutAdvancing}
                   onChange={(e) => handleWithoutAdvancingToggle(e.target.checked)}
-                  className="rounded border-slate-700 text-blue-500 focus:ring-blue-400 bg-slate-900 w-4 h-4 mt-0.5"
+                  className="rounded border text-blue-500 focus:ring-primary bg-card w-4 h-4 mt-0.5"
                   data-testid="without-advancing-checkbox"
                 />
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-slate-100 font-semibold text-xs flex items-center gap-1.5">
+                  <span className="text-foreground font-semibold text-xs flex items-center gap-1.5">
                     Aprovar sem avançar (Sem aprovar no GitLab / Manter em Code Review)
                   </span>
-                  <span className="text-[11px] text-slate-400 leading-snug">
+                  <span className="text-[11px] text-muted-foreground leading-snug">
                     Apenas insere a tag de aprovação no ClickUp, sem aprovar o MR no GitLab e sem mover para QA (útil para quando as pipelines falham por falta de runner).
                   </span>
                 </div>
@@ -557,10 +583,10 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                       ? 'Desmarcado porque "Aprovar sem avançar" está ativo'
                       : undefined
                   }
-                  className="rounded border-slate-700 text-blue-600 focus:ring-blue-500 bg-slate-900 w-4 h-4 disabled:opacity-40"
+                  className="rounded border text-blue-600 focus:ring-blue-500 bg-card w-4 h-4 disabled:opacity-40"
                 />
-                <div className={`flex items-center gap-2 font-medium ${withoutAdvancing ? 'text-slate-500' : 'text-slate-200'}`}>
-                  <GitPullRequest className="w-3.5 h-3.5 text-blue-400" />
+                <div className={`flex items-center gap-2 font-medium ${withoutAdvancing ? 'text-muted-foreground' : 'text-foreground'}`}>
+                  <GitPullRequest className="w-3.5 h-3.5 text-primary" />
                   <span>
                     {targetIsFlexPlatform ? 'Mergear' : 'Aprovar'} MR #{mrIid} no
                     GitLab
@@ -583,9 +609,9 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   type="checkbox"
                   checked={addTag}
                   onChange={(e) => setAddTag(e.target.checked)}
-                  className="rounded border-slate-700 text-emerald-600 focus:ring-emerald-500 bg-slate-900 w-4 h-4"
+                  className="rounded border text-emerald-600 focus:ring-emerald-500 bg-card w-4 h-4"
                 />
-                <div className="flex items-center gap-2 text-slate-200 font-medium">
+                <div className="flex items-center gap-2 text-foreground font-medium">
                   <Tag className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Adicionar Tag no ClickUp</span>
                 </div>
@@ -596,7 +622,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   <select
                     value={selectedTag}
                     onChange={(e) => setSelectedTag(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded p-1.5 text-slate-200 text-xs font-mono"
+                    className="w-full bg-background border rounded p-1.5 text-foreground text-xs font-mono"
                     data-testid="tag-select"
                   >
                     <option value="cr-front-end-ok">cr-front-end-ok (Aprovado Front-end)</option>
@@ -612,10 +638,10 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   type="checkbox"
                   checked={addComment}
                   onChange={(e) => setAddComment(e.target.checked)}
-                  className="rounded border-slate-700 text-purple-600 focus:ring-purple-500 bg-slate-900 w-4 h-4"
+                  className="rounded border text-purple-600 focus:ring-purple-500 bg-card w-4 h-4"
                   data-testid="add-comment-checkbox"
                 />
-                <div className="flex items-center gap-2 text-slate-200 font-medium">
+                <div className="flex items-center gap-2 text-foreground font-medium">
                   <MessageSquare className="w-3.5 h-3.5 text-purple-400" />
                   <span>Adicionar Comentário no ClickUp</span>
                 </div>
@@ -628,7 +654,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                     onChange={(e) => setCommentText(e.target.value)}
                     placeholder="Escreva um comentário explicativo para incluir na tarefa do ClickUp..."
                     rows={3}
-                    className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-slate-200 text-xs focus:outline-none focus:border-purple-500 font-sans resize-y"
+                    className="w-full bg-background border rounded p-2 text-foreground text-xs focus:outline-none focus:border-purple-500 font-sans resize-y"
                     data-testid="modal-comment-textarea"
                   />
                 </div>
@@ -639,13 +665,13 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           {/* Status Selection */}
           {!(slimConfirm && !isReject) && (
             <div className="space-y-1.5">
-              <label className="block text-slate-400 font-medium">
+              <label className="block text-muted-foreground font-medium">
                 Mover status no ClickUp para:
               </label>
               <select
                 value={targetStatus}
                 onChange={(e) => setTargetStatus(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 focus:outline-none focus:border-blue-500 font-mono text-xs"
+                className="w-full bg-background border rounded-lg p-2 text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus:border-ring font-mono text-xs"
                 data-testid="status-select"
               >
                 <option value="em correção">Em Correção</option>
@@ -663,7 +689,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
               data-testid="conflict-warning-banner"
             >
               <div className="flex items-center gap-2 font-semibold text-xs text-rose-300">
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                 <span>
                   {hasMultipleConflicts
                     ? `Atenção: A tarefa possui ${conflictingMRs.length} Merge Requests com conflito de merge!`
@@ -671,7 +697,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 </span>
               </div>
               {hasMultipleConflicts ? (
-                <div className="text-[11px] text-slate-300 space-y-1 bg-slate-950/50 p-2 rounded border border-rose-900/60">
+                <div className="text-[11px] text-foreground space-y-1 bg-muted/50 p-2 rounded border-rose-900/60">
                   <p className="font-semibold text-rose-300">Merge Requests com conflito:</p>
                   <ul className="list-disc list-inside space-y-0.5 font-mono">
                     {conflictingMRs.map((m) => (
@@ -682,7 +708,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                   </ul>
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-foreground">
                   Não é possível realizar o merge automaticamente no GitLab até que os conflitos de código sejam resolvidos.
                 </p>
               )}
@@ -721,7 +747,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 pipelineStatus === 'failed'
                   ? 'bg-rose-950/70 border-rose-800/80 text-rose-200'
                   : hasMrButNoPipelineData
-                  ? 'bg-slate-800/70 border-slate-700/80 text-slate-200'
+                  ? 'bg-muted/70 border/80 text-foreground'
                   : 'bg-amber-950/70 border-amber-800/80 text-amber-200'
               }`}
               data-testid="pipeline-warning-banner"
@@ -736,15 +762,15 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                     : `Atenção: A pipeline deste MR ainda não foi concluída (${pipelineStatus || 'em andamento'})`}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-300">
+              <p className="text-[11px] text-foreground">
                 Avançar esta tarefa para Homologação sem a pipeline ter passado com sucesso pode introduzir erros no ambiente de QA.
               </p>
-              <div className="pt-2 mt-1 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2">
+              <div className="pt-2 mt-1 border-t border/60 flex flex-wrap items-center justify-between gap-2">
                 {!withoutAdvancing && (
                   <button
                     type="button"
                     onClick={() => handleWithoutAdvancingToggle(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-700 hover:bg-blue-600 text-white rounded text-xs font-semibold shadow transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary hover:bg-primary/90 text-white rounded text-xs font-semibold shadow transition-colors"
                     data-testid="quick-approve-without-advancing-btn"
                   >
                     <CheckCircle className="w-3.5 h-3.5" />
@@ -771,15 +797,15 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 )}
               </div>
               {isMovingToQA && (
-                <label className="flex items-start gap-2.5 cursor-pointer mt-1 pt-2 border-t border-slate-800/60">
+                <label className="flex items-start gap-2.5 cursor-pointer mt-1 pt-2 border-t border/60">
                   <input
                     type="checkbox"
                     checked={confirmUnfinishedPipeline}
                     onChange={(e) => setConfirmUnfinishedPipeline(e.target.checked)}
-                    className="rounded border-slate-700 text-amber-600 focus:ring-amber-500 bg-slate-900 w-4 h-4 mt-0.5"
+                    className="rounded border text-amber-600 focus:ring-amber-500 bg-card w-4 h-4 mt-0.5"
                     data-testid="confirm-pipeline-checkbox"
                   />
-                  <span className="text-[11px] font-medium text-slate-200 leading-snug">
+                  <span className="text-[11px] font-medium text-foreground leading-snug">
                     Estou ciente do status da pipeline e confirmo que desejo avançar para Homologação mesmo assim.
                   </span>
                 </label>
@@ -797,7 +823,7 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                 <Layers className="w-4 h-4 text-purple-400 shrink-0" />
                 <span>Tarefa Mista (Front-end & Back-end)</span>
               </div>
-              <p className="text-[11px] text-slate-300">
+              <p className="text-[11px] text-foreground">
                 A tag <strong className="text-emerald-400">cr-front-end-ok</strong> será adicionada ao ClickUp. Como o Back-end ainda não aprovou (falta a tag <strong className="text-purple-300">cr-back-end-ok</strong>), a tarefa permanecerá em <strong>Code Review</strong> até a aprovação do Back-end.
               </p>
 
@@ -807,10 +833,10 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
                     type="checkbox"
                     checked={confirmMissingBackend}
                     onChange={(e) => setConfirmMissingBackend(e.target.checked)}
-                    className="rounded border-slate-700 text-purple-600 focus:ring-purple-500 bg-slate-900 w-4 h-4 mt-0.5"
+                    className="rounded border text-purple-600 focus:ring-purple-500 bg-card w-4 h-4 mt-0.5"
                     data-testid="confirm-backend-checkbox"
                   />
-                  <span className="text-[11px] font-medium text-slate-200 leading-snug">
+                  <span className="text-[11px] font-medium text-foreground leading-snug">
                     Estou ciente de que a tag cr-back-end-ok está ausente e desejo forçar o envio desta tarefa para QA.
                   </span>
                 </label>
@@ -819,12 +845,12 @@ export const ApproveAndTagModal: React.FC<ApproveAndTagModalProps> = ({
           )}
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800/80">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border/80">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors font-medium"
+              className="px-3.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-foreground transition-colors font-medium"
             >
               Cancelar
             </button>

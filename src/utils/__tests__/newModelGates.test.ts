@@ -175,4 +175,51 @@ describe('evaluateTaskMergeReadiness', () => {
     expect(result.baseOk).toBe(true);
     expect(result.gate.allowed).toBe(true);
   });
+
+  it('pnpm-audit e clickup-on-pipeline-fail não bloqueiam o merge nem contam como falha', () => {
+    const warningOnly = evaluateTaskMergeReadiness(
+      { name: '[Homologação em Massa 26.9] fix', tags: [] },
+      [
+        makeMr({
+          project_path: 'desenvolvimento/flex-platform',
+          pipeline: {
+            id: 9,
+            status: 'failed',
+            web_url: '',
+            jobs: [
+              { id: 1, name: 'unit-tests', stage: 'test', status: 'success' },
+              { id: 2, name: 'pnpm-audit', stage: 'audit', status: 'failed' },
+              { id: 3, name: 'clickup-on-pipeline-fail', stage: 'notify', status: 'failed' },
+            ],
+          },
+        }),
+      ],
+      null,
+      true,
+    );
+    expect(warningOnly.pipelineOk).toBe(true);
+    expect(warningOnly.gate.allowed).toBe(true);
+
+    const realFailure = evaluateTaskMergeReadiness(
+      { name: '[Homologação em Massa 26.9] fix', tags: [] },
+      [
+        makeMr({
+          project_path: 'desenvolvimento/flex-platform',
+          pipeline: {
+            id: 10,
+            status: 'failed',
+            web_url: '',
+            jobs: [
+              { id: 1, name: 'unit-tests', stage: 'test', status: 'failed' },
+              { id: 2, name: 'pnpm-audit', stage: 'audit', status: 'failed' },
+            ],
+          },
+        }),
+      ],
+      null,
+      true,
+    );
+    expect(realFailure.pipelineOk).toBe(false);
+    expect(realFailure.gate.allowed).toBe(false);
+  });
 });

@@ -38,11 +38,15 @@ export interface ClickUpTask {
   has_back_ok?: boolean;
   has_conflicts?: boolean;
   has_pipeline_failure?: boolean;
+  /** Falha só em jobs que não bloqueiam (pnpm-audit, clickup-on-pipeline-fail). */
+  has_pipeline_warning?: boolean;
   has_pipeline_running?: boolean;
   /** Soma de linhas modificadas (additions + deletions) das MRs abertas. */
   change_size?: number;
   /** Soma de arquivos alterados (mudanças) das MRs abertas. */
   files_changed?: number;
+  /** Autores únicos das MRs abertas (GitLab). */
+  mr_authors?: string[];
 }
 
 export interface TaskFilterParams {

@@ -1,3 +1,6 @@
+import { getActiveBranchMapRules } from './branchMapRuntime';
+import { allowedTargetsFromRules, classifyMismatchFromRules } from './branchMapMatch';
+
 export type TaskLane =
   | 'homolog_massa'
   | 'homolog_producao'
@@ -92,27 +95,17 @@ export function classifyTaskLane(title: string): TaskLane {
   return 'sprint';
 }
 
+export {
+  subscribeBranchMap,
+  getBranchMapVersion,
+  getActiveBranchMapRules,
+  setActiveBranchMapRules,
+  resetActiveBranchMapRules,
+} from './branchMapRuntime';
+
 /** Bases permitidas, ou `null` quando a política pede pergunta humana. */
 export function allowedTargets(title: string): string[] | null {
-  switch (classifyTaskLane(title)) {
-    case 'homolog_massa':
-    case 'homolog_producao':
-    case 'pre_release_bug':
-      return ['pre-release'];
-    case 'antecipar_26_6':
-      return ['junho-26', 'julho-26', 'release'];
-    case 'antecipar_26_7':
-      return ['julho-26', 'release'];
-    case 'antecipar_26_9':
-      return ['release'];
-    case 'antecipar_other':
-      return null;
-    case 'develop_bug':
-    case 'sprint':
-      return ['develop'];
-    default:
-      return ['develop'];
-  }
+  return allowedTargetsFromRules(title, getActiveBranchMapRules());
 }
 
 export function parseHomologVersion(title: string): HomologVersion | null {
@@ -146,32 +139,9 @@ export function classifyBaseMismatch(
   mr?: MrBaseHint | null,
 ): BaseMismatchReason | null {
   if (isIdentifiedNonFlexPlatformMr(mr)) return null;
-  const allowed = allowedTargets(title);
   const target = (targetBranch || '').trim();
   if (target === 'develop' && isRevertMr(mr)) return null;
-  if (!allowed) return null;
-  if (allowed.includes(target)) return null;
-
-  const lane = classifyTaskLane(title);
-  if (
-    lane === 'homolog_massa' ||
-    lane === 'homolog_producao' ||
-    lane === 'pre_release_bug'
-  ) {
-    return 'homolog_wrong_base';
-  }
-  if (lane === 'sprint' || lane === 'develop_bug') {
-    if (target === 'pre-release') return 'feature_on_pre_release';
-    return 'feature_wrong_base';
-  }
-  if (
-    lane === 'antecipar_26_6' ||
-    lane === 'antecipar_26_7' ||
-    lane === 'antecipar_26_9'
-  ) {
-    return 'antecipar_wrong_base';
-  }
-  return null;
+  return classifyMismatchFromRules(title, target, getActiveBranchMapRules());
 }
 
 export function isBaseOk(

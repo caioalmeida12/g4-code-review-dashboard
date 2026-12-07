@@ -22,7 +22,7 @@ const createTestWrapper = (
 
   return ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <NuqsTestingAdapter searchParams={initialParams} onUrlUpdate={onUrlUpdate}>
+      <NuqsTestingAdapter searchParams={initialParams} onUrlUpdate={onUrlUpdate} hasMemory>
         {children}
       </NuqsTestingAdapter>
     </QueryClientProvider>
@@ -95,7 +95,7 @@ describe('TaskTable Component (Tracer Bullet)', () => {
   });
 
   it('deve ordenar as tarefas menores primeiro quando sortBySize está ativo', async () => {
-    const Wrapper = createTestWrapper('?status=code-review&sortBySize=true');
+    const Wrapper = createTestWrapper('?status=code-review&sortBySize=true&groupBy=false');
     render(<TaskTable />, { wrapper: Wrapper });
 
     await waitFor(() => {
@@ -142,7 +142,7 @@ describe('TaskTable Component (Tracer Bullet)', () => {
     expect(params.get('taskId')).toBe('task-1');
 
     await waitFor(() => {
-      expect(screen.getByTestId('task-row-task-1').className).toMatch(/border-l-blue-500/);
+      expect(screen.getByTestId('task-row-task-1')).toHaveAttribute('data-selected', 'true');
       expect(screen.queryByTestId('task-row-task-3')).not.toBeInTheDocument();
     });
   });
@@ -180,7 +180,31 @@ describe('TaskTable Component (Tracer Bullet)', () => {
       expect(screen.getByTestId('task-row-task-3')).toBeInTheDocument();
       expect(screen.getByTestId('task-row-task-1')).toBeInTheDocument();
       expect(screen.queryByTestId('task-row-task-2')).not.toBeInTheDocument();
-      expect(screen.getByTestId('task-row-task-3').className).toMatch(/border-l-blue-500/);
+      expect(screen.getByTestId('task-row-task-3')).toHaveAttribute('data-selected', 'true');
     });
+  });
+
+  it('exibe mr_authors na linha da tarefa', async () => {
+    const Wrapper = createTestWrapper('?status=code-review');
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-row-task-1')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('task-authors-task-1')).toHaveTextContent('Maria Dev, João FE');
+  });
+
+  it('mostra contadores por status nas abas ao colar vários links', async () => {
+    const Wrapper = createTestWrapper('?status=all&search=task-3 task-1 task-2');
+    render(<TaskTable />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('task-table')).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('tab', { name: /Code Review \(2\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /QA \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Todos \(3\)/ })).toBeInTheDocument();
   });
 });

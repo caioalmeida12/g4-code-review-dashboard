@@ -1,17 +1,209 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --radius: 0.625rem;
+  /* taste/clickup: palco branco, superfície #f6f7f8, ação e rail no teal medido. */
+  --background: #ffffff;
+  --sidebar: #f6f7f8;
+  --foreground: #292d34;
+  --card: #ffffff;
+  --card-foreground: #292d34;
+  --popover: #ffffff;
+  --popover-foreground: #292d34;
+  --primary: #086f65;
+  --primary-foreground: #ffffff;
+  --secondary: #eff1f3;
+  --secondary-foreground: #292d34;
+  --muted: #eff1f3;
+  --muted-foreground: #656f7d;
+  --accent: #e7f3f1;
+  --accent-foreground: #086f65;
+  --destructive: #d1242f;
+  --destructive-foreground: #ffffff;
+  --border: #e7e8e8;
+  --input: #e7e8e8;
+  --ring: #086f65;
+  --rail: #086f65;
+  --status-review: #299764;
+  --status-qa: #ed5f00;
+  --status-fix: rgb(141, 114, 102); /* --_cu-brown700 (#8d7266) */
+  --status-approved: #1a9a5c;
+  --status-progress: #0880ea;
+  --status-merge: #646464;
+}
+
+.dark {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --background: #111111;
+  --sidebar: #0c1211;
+  --foreground: #f0f0f0;
+  --card: #181a1b;
+  --card-foreground: #f0f0f0;
+  --popover: #181a1b;
+  --popover-foreground: #f0f0f0;
+  --primary: #18a193;
+  --primary-foreground: #071917;
+  --secondary: #212626;
+  --secondary-foreground: #f0f0f0;
+  --muted: #212626;
+  --muted-foreground: #8f969e;
+  --accent: #142c28;
+  --accent-foreground: #d7f5ef;
+  --destructive: #f06060;
+  --destructive-foreground: #1a0a0a;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #18a193;
+  --rail: #0c2721;
+  --status-review: #2c8c5e;
+  --status-qa: #c36522;
+  --status-fix: rgb(141, 114, 102); /* --_cu-brown700 (#8d7266) */
+  --status-approved: #25855a;
+  --status-progress: #1276e2;
+  --status-merge: #5a5e63;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-rail: var(--rail);
+  --color-status-review: var(--status-review);
+  --color-status-qa: var(--status-qa);
+  --color-status-fix: var(--status-fix);
+  --color-status-approved: var(--status-approved);
+  --color-status-progress: var(--status-progress);
+  --color-status-merge: var(--status-merge);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
 @layer base {
-  *, ::before, ::after {
-    box-sizing: border-box;
+  * {
+    @apply border-border outline-ring/50;
   }
 
-  html, body, #root {
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+
+  html,
+  body,
+  #root {
     margin: 0;
     padding: 0;
     width: 100%;
     min-height: 100vh;
-    background-color: #020617;
-    color: #f8fafc;
-    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+      Roboto, sans-serif;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled),
+  [role="tab"]:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+.cr-backdrop {
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.cr-modal-panel {
+  transform-origin: center;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+.cr-popover-up {
+  transform-origin: bottom center;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+}
+
+.cr-floating-bar {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cr-hover-row:not([data-selected='true']):hover {
+    background-color: color-mix(in oklch, var(--accent) 60%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-modal-panel,
+  .cr-popover-up,
+  .cr-floating-bar {
+    transition: opacity 200ms var(--ease-out);
+
+    @starting-style {
+      transform: none;
+    }
   }
 }

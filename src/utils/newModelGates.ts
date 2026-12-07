@@ -9,6 +9,7 @@ import {
   type MergeGateResult,
 } from './mergePolicy';
 import { isFlexPlatformMr, isMrSyncedToTarget } from './mrUtils';
+import { pipelineCountsAsSuccess } from './pipelineJobPolicy';
 
 export interface TaskMergeReadiness {
   model: 'new' | 'old';
@@ -77,11 +78,11 @@ export function evaluateTaskMergeReadiness(
     primaryMr.discussions_resolved !== undefined
       ? Boolean(primaryMr.discussions_resolved)
       : (primaryMr.unresolved_discussions_count || 0) === 0;
-  const pipelineStatus = (
-    (typeof primaryMr.pipeline === 'object' && primaryMr.pipeline?.status) ||
-    ''
-  ).toLowerCase();
-  const pipelineOk = pipelineStatus === 'success';
+  const pipelineStatus =
+    (typeof primaryMr.pipeline === 'object' && primaryMr.pipeline?.status) || '';
+  const pipelineJobs =
+    typeof primaryMr.pipeline === 'object' ? primaryMr.pipeline?.jobs : undefined;
+  const pipelineOk = pipelineCountsAsSuccess(pipelineStatus, pipelineJobs);
 
   const qualityGate = canMergeNewModel({
     model,

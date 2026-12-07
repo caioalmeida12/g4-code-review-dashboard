@@ -26,6 +26,21 @@ export function proofToggleFromFlags(
 export const PROOF_ATTESTED_AUDIT_COMMENT =
   'CR — Prova de comportamento atestada.';
 
+const PROOF_ATTESTED_COMMENT_RE = /cr\s*[—–-]\s*prova de comportamento atestada/i;
+
+export function isProofAttestedCommentText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const cleaned = text.replace(/\*\*/g, '').trim();
+  return PROOF_ATTESTED_COMMENT_RE.test(cleaned);
+}
+
+export function hasProofAttestedComment(
+  comments: Array<{ text?: string | null; comment_text?: string | null }> | null | undefined,
+): boolean {
+  if (!Array.isArray(comments)) return false;
+  return comments.some((c) => isProofAttestedCommentText(c.text ?? c.comment_text));
+}
+
 export interface ProofAttestationResult {
   ok: boolean;
   reason: string | null;

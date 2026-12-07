@@ -24,60 +24,60 @@ export const TASK_CATEGORIES: Record<TaskCategory, TaskCategoryInfo> = {
     label: '⚠️ PENDÊNCIA / CORREÇÃO',
     badge: '⚠️ PENDÊNCIA / CORREÇÃO',
     order: 1,
-    bgClass: 'bg-rose-950/60',
-    borderClass: 'border-rose-800/80',
-    textClass: 'text-rose-400',
+    bgClass: 'bg-muted/60',
+    borderClass: 'border-border',
+    textClass: 'text-destructive',
   },
   PENDENTE: {
     id: 'PENDENTE',
     label: '⏳ CR PENDENTE',
     badge: '⏳ CR PENDENTE',
     order: 2,
-    bgClass: 'bg-amber-950/60',
-    borderClass: 'border-amber-800/80',
-    textClass: 'text-amber-400',
+    bgClass: 'bg-muted/60',
+    borderClass: 'border-border',
+    textClass: 'text-amber-600 dark:text-amber-400',
   },
   PARCIAL: {
     id: 'PARCIAL',
     label: '🔄 CR FRONT-END OK (FRONT+BACK - PENDENTE BACK)',
     badge: '🔄 CR FRONT-END OK (FRONT+BACK - PENDENTE BACK)',
     order: 3,
-    bgClass: 'bg-purple-950/60',
-    borderClass: 'border-purple-800/80',
-    textClass: 'text-purple-400',
+    bgClass: 'bg-muted/60',
+    borderClass: 'border-border',
+    textClass: 'text-muted-foreground',
   },
   OK_FRONT: {
     id: 'OK_FRONT',
     label: '✅ CR 100% OK (APENAS FRONT-END)',
     badge: '✅ CR 100% OK (APENAS FRONT-END)',
     order: 4,
-    bgClass: 'bg-emerald-950/60',
-    borderClass: 'border-emerald-800/80',
-    textClass: 'text-emerald-400',
+    bgClass: 'bg-muted/60',
+    borderClass: 'border-border',
+    textClass: 'text-emerald-600 dark:text-emerald-400',
   },
   OK_MIXED: {
     id: 'OK_MIXED',
     label: '✅ CR 100% OK (FRONT + BACK)',
     badge: '✅ CR 100% OK (FRONT + BACK)',
     order: 5,
-    bgClass: 'bg-teal-950/60',
-    borderClass: 'border-teal-800/80',
-    textClass: 'text-teal-400',
+    bgClass: 'bg-muted/60',
+    borderClass: 'border-border',
+    textClass: 'text-emerald-600 dark:text-emerald-400',
   },
   OK: {
     id: 'OK',
     label: '✅ CR OK',
     badge: '✅ CR OK',
     order: 6,
-    bgClass: 'bg-emerald-950/60',
-    borderClass: 'border-emerald-800/80',
-    textClass: 'text-emerald-400',
+    bgClass: 'bg-muted/60',
+    borderClass: 'border-border',
+    textClass: 'text-emerald-600 dark:text-emerald-400',
   },
 };
 
 export function getTaskCategory(task: ClickUpTask): TaskCategory {
   const tags = (task.tags || []).map((t) =>
-    (typeof t === 'string' ? t : t.name || '').toLowerCase().trim()
+    (typeof t === 'string' ? t : t.name || '').toLowerCase().trim(),
   );
 
   const hasFrontOk =
@@ -87,7 +87,7 @@ export function getTaskCategory(task: ClickUpTask): TaskCategory {
         t === 'cr-front-end-ok' ||
         t === 'cr-front-ok' ||
         t === 'cr-frontend-ok' ||
-        t === 'front-end-ok'
+        t === 'front-end-ok',
     );
 
   const hasBackOk =
@@ -97,7 +97,7 @@ export function getTaskCategory(task: ClickUpTask): TaskCategory {
         t === 'cr-back-end-ok' ||
         t === 'cr-backend-ok' ||
         t === 'cr-back-ok' ||
-        t === 'back-end-ok'
+        t === 'back-end-ok',
     );
 
   const hasCrOk = tags.some((t) => t === 'cr-ok');
@@ -109,20 +109,13 @@ export function getTaskCategory(task: ClickUpTask): TaskCategory {
       (tag) =>
         tag.includes('corrigir') ||
         tag.includes('pendencia') ||
-        tag.includes('pendência')
+        tag.includes('pendência'),
     );
 
   const isMixed =
     Boolean(task.is_mixed || task.touches_backend) ||
-    tags.some(
-      (t) =>
-        t.includes('back-end') ||
-        t.includes('backend') ||
-        t === 'be'
-    );
+    tags.some((t) => t.includes('back-end') || t.includes('backend') || t === 'be');
 
-  // Se já possui aprovação do Front-end (cr-front-end-ok), a aprovação do front é soberana
-  // em relação a tags antigas de correção (cr-front-end-corrigir).
   if (hasFrontOk) {
     if (isMixed) {
       if (hasBackOk) {
@@ -133,7 +126,6 @@ export function getTaskCategory(task: ClickUpTask): TaskCategory {
     return 'OK_FRONT';
   }
 
-  // Modelo novo: cr-ok sobrescreve cr-corrigir
   if (hasCrOk) {
     return 'OK';
   }

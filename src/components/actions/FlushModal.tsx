@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useTasks } from '../../hooks/entities/useTasks';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useTasks, useTaskComments, taskQueryKeys } from '../../hooks/entities/useTasks';
 import {
   useApproveMR,
   useMergeMR,
@@ -11,21 +12,39 @@ import {
 } from '../../hooks/entities/useCRActions';
 import { resolveEffectiveCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
-import { listWrongBaseBranches } from '../../utils/baseClassification';
+import { expectedTargetLabel, listWrongBaseBranches } from '../../utils/baseClassification';
 import { mismatchToReturnReason } from '../../utils/mergePolicy';
 import { isProofAttestedInSession } from '../../utils/proofAttestationSession';
 import { areAllMrsDiffReviewedInSession } from '../../utils/diffReviewSession';
 import { canFlushAdvanceTask } from '../../utils/canFlushAdvanceTask';
-import { PROOF_ATTESTATION_REASON } from '../../utils/proofAttestation';
+import { PROOF_ATTESTATION_REASON, hasProofAttestedComment } from '../../utils/proofAttestation';
 import {
-  classifyFlushChecklistStatus,
-  summarizeFlushChecklistPreflight,
-  FLUSH_CHECKLIST_STATUS_LABEL,
-  type FlushChecklistStatus,
+  classifyFlushPreflightAction,
+  summarizeFlushPreflightBuckets,
+  FLUSH_PREFLIGHT_ACTION_LABEL,
+  taskMrsHaveMergeConflict,
+  mrRowHasMergeConflict,
+  evaluateFlushMrsPipelineState,
+  type FlushPreflightAction,
+  type FlushPreflightMrSnapshot,
 } from '../../utils/flushChecklistPreflight';
 import { buildCrActionContext } from '../../utils/crActionContext';
+import type { GitLabMR } from '../../types/mr';
 import { logCrAction } from '../../utils/logCrAction';
-import { Zap, X, Loader2, CheckCircle2, Play, Layers, Clock, ShieldAlert } from 'lucide-react';
+import {
+  Zap,
+  X,
+  Loader2,
+  CheckCircle2,
+  Play,
+  Layers,
+  Clock,
+  ShieldAlert,
+  ExternalLink,
+} from 'lucide-react';
+import type { ClickUpTask } from '../../types/task';
+import { useBranchMapVersion } from '../../hooks/entities/useBranchMap';
+import { classifyPipelineHealth, pipelineCountsAsSuccess } from '../../utils/pipelineJobPolicy';
 
 interface FlushModalProps {
   isOpen: boolean;
@@ -37,7 +56,7 @@ export interface FlushLogEntry {
   taskId: string;
   customId?: string;
   taskName: string;
-  type: 'advanced' | 'retried' | 'running' | 'skipped';
+  type: 'advanced' | 'retried' | 'running' | 'skipped' | 'returned';
   message: string;
   details?: string;
 }
@@ -46,7 +65,366 @@ interface FlushPreflightRow {
   taskId: string;
   customId?: string;
   taskName: string;
-  status: FlushChecklistStatus;
+  action: FlushPreflightAction;
+}
+
+type FlushMrRow = {
+  iid?: number;
+  project_path?: string;
+  pipeline?: { status?: string; jobs?: Array<{ name?: string; status?: string }> };
+  pipeline_status?: string;
+};
+
+function getMrPipelineStatus(mr: FlushMrRow): string | undefined {
+  return mr.pipeline?.status || mr.pipeline_status;
+}
+
+type ObjectivePipelineFlushOutcome =
+  | { logType: 'retried'; message: string; details: string; retriedMRCount: number }
+  | { logType: 'running'; message: string; details: string }
+  | { logType: 'idle' };
+
+async function flushObjectivePipelines(options: {
+  mrs: FlushMrRow[];
+  runPipelines: boolean;
+  retryPipeline: (mr: FlushMrRow) => Promise<unknown>;
+}): Promise<ObjectivePipelineFlushOutcome> {
+  const state = evaluateFlushMrsPipelineState(options.mrs);
+  if (state.allSuccess) return { logType: 'idle' };
+
+  if (state.anyRunning) {
+    return {
+      logType: 'running',
+      message: 'Pipeline em andamento.',
+      details: 'Aguardando conclusão da pipeline no GitLab antes de avançar/mergear.',
+    };
+  }
+
+  if (!options.runPipelines) {
+    return { logType: 'idle' };
+  }
+
+  let retriedMRCount = 0;
+  for (const mr of options.mrs) {
+    const pipelineStatus = getMrPipelineStatus(mr);
+    if (pipelineCountsAsSuccess(pipelineStatus, mr.pipeline?.jobs)) continue;
+    const health = classifyPipelineHealth(pipelineStatus, mr.pipeline?.jobs);
+    if (health !== 'failed' && health !== 'unknown') continue;
+    if (mr.iid == null) continue;
+    await options.retryPipeline(mr);
+    retriedMRCount++;
+  }
+
+  if (retriedMRCount > 0) {
+    return {
+      logType: 'retried',
+      retriedMRCount,
+      message: `Pipeline acionada/reiniciada em ${retriedMRCount} MR(s) no GitLab.`,
+      details: 'Pipelines pendentes/falhadas foram disparadas; avanço/merge exige prova + diff revisado.',
+    };
+  }
+
+  return { logType: 'idle' };
+}
+
+const PREFLIGHT_SUMMARY_READY =
+  'rounded border px-2 py-1.5 bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800/70 dark:text-emerald-200';
+const PREFLIGHT_SUMMARY_READY_LABEL = 'text-emerald-700 dark:text-emerald-400';
+const PREFLIGHT_SUMMARY_AUTO =
+  'rounded border px-2 py-1.5 bg-sky-50 border-sky-200 text-sky-900 dark:bg-sky-950/50 dark:border-sky-800/70 dark:text-sky-200';
+const PREFLIGHT_SUMMARY_AUTO_LABEL = 'text-sky-700 dark:text-sky-400';
+const PREFLIGHT_SUMMARY_BLOCKED =
+  'rounded border px-2 py-1.5 bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/50 dark:border-amber-800/70 dark:text-amber-200';
+const PREFLIGHT_SUMMARY_BLOCKED_LABEL = 'text-amber-700 dark:text-amber-400';
+const PREFLIGHT_SUMMARY_NEUTRAL =
+  'rounded border px-2 py-1.5 bg-muted/60 border-border text-foreground';
+const PREFLIGHT_SUMMARY_NEUTRAL_LABEL = 'text-muted-foreground';
+
+function preflightSortPriority(action: FlushPreflightAction): number {
+  if (action === 'loading') return 2;
+  if (action === 'ready_to_advance' || action.startsWith('auto_')) return 0;
+  return 1;
+}
+
+function preflightActionBadgeClass(action: FlushPreflightAction): string {
+  if (action === 'ready_to_advance') {
+    return 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800';
+  }
+  if (action === 'loading' || action === 'no_mrs') {
+    return 'bg-muted/80 text-foreground border-border';
+  }
+  if (action.startsWith('auto_')) {
+    return 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/70 dark:text-sky-200 dark:border-sky-800';
+  }
+  return 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800';
+}
+
+function flushLogBadgeClass(type: FlushLogEntry['type']): string {
+  switch (type) {
+    case 'advanced':
+      return 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800';
+    case 'retried':
+      return 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800';
+    case 'running':
+      return 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/70 dark:text-sky-200 dark:border-sky-800';
+    case 'returned':
+      return 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-800';
+    default:
+      return 'bg-muted/80 text-foreground border-border';
+  }
+}
+
+function formatInspectorCommentDate(raw: string | null | undefined): string {
+  if (!raw) return '—';
+  const asNum = Number(raw);
+  const date = Number.isFinite(asNum) && asNum > 1e11 ? new Date(asNum) : new Date(raw);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function FlushTaskInspector({
+  task,
+  row,
+  mrs,
+  isExcluded,
+  onToggleExclude,
+  enabled,
+}: {
+  task: ClickUpTask | undefined;
+  row: FlushPreflightRow;
+  mrs: FlushPreflightMrSnapshot[];
+  isExcluded: boolean;
+  onToggleExclude: () => void;
+  enabled: boolean;
+}) {
+  const { comments, isLoading: commentsLoading } = useTaskComments(row.taskId, enabled);
+
+  const hasFlushAction =
+    row.action.startsWith('auto_') || row.action === 'ready_to_advance';
+
+  const wrongBases = useMemo(
+    () => listWrongBaseBranches(row.taskName, mrs as GitLabMR[]),
+    [row.taskName, mrs],
+  );
+  const conflictingMrs = useMemo(() => mrs.filter((mr) => mrRowHasMergeConflict(mr)), [mrs]);
+  const expectedBase = useMemo(() => expectedTargetLabel(row.taskName), [row.taskName]);
+
+  const plannedActionDetail = useMemo(() => {
+    switch (row.action) {
+      case 'auto_return_base':
+        return (
+          <div className="space-y-1 text-[11px]">
+            <p>MRs com target incorreto (esperado: {expectedBase}):</p>
+            <ul className="list-disc pl-4 space-y-0.5 font-mono text-muted-foreground">
+              {wrongBases.map((wb) => (
+                <li key={wb.mrIid}>
+                  !{wb.mrIid}: {wb.sourceBranch || '?'} → {wb.targetBranch}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      case 'auto_return_conflict':
+        return (
+          <div className="space-y-1 text-[11px]">
+            <p>MRs em conflito de merge:</p>
+            <ul className="list-disc pl-4 space-y-0.5 font-mono text-muted-foreground">
+              {conflictingMrs.map((mr) => (
+                <li key={mr.iid}>
+                  !{mr.iid} {mr.title ? `— ${mr.title}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      case 'auto_retry_pipeline':
+        return (
+          <div className="space-y-1 text-[11px]">
+            <p>Disparar/reiniciar pipeline nas MRs abaixo (jobs falhados ou status inválido):</p>
+            <ul className="list-disc pl-4 space-y-0.5 font-mono text-muted-foreground">
+              {mrs.map((mr) => {
+                const st = getMrPipelineStatus(mr);
+                const failedJobs =
+                  mr.pipeline?.jobs?.filter((j) => j.status === 'failed').map((j) => j.name) ?? [];
+                return (
+                  <li key={mr.iid}>
+                    !{mr.iid}: pipeline {st || 'unknown'}
+                    {failedJobs.length > 0 ? ` — falhou: ${failedJobs.join(', ')}` : ''}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      case 'auto_pipeline_running':
+        return (
+          <p className="text-[11px] text-muted-foreground">
+            Pipeline em execução no GitLab; o Flush aguardará conclusão antes de avançar.
+          </p>
+        );
+      case 'auto_return_sync':
+        return (
+          <p className="text-[11px] text-muted-foreground">
+            MR desatualizada em relação à base — devolução automática para sincronizar.
+          </p>
+        );
+      case 'ready_to_advance':
+        return (
+          <p className="text-[11px] text-muted-foreground">
+            Checklist completo (prova + diff + pipelines). O Flush vai aprovar/mergear conforme o
+            modelo CR e mover para Homolog QA quando aplicável.
+          </p>
+        );
+      case 'waiting_human_review':
+        return (
+          <p className="text-[11px] text-muted-foreground">
+            Conflitos, base e pipelines estão OK. Aguarda apenas revisão humana (prova atestada e/ou
+            diff revisado em todas as MRs).
+          </p>
+        );
+      default:
+        return (
+          <p className="text-[11px] text-muted-foreground">{FLUSH_PREFLIGHT_ACTION_LABEL[row.action]}</p>
+        );
+    }
+  }, [row.action, wrongBases, conflictingMrs, expectedBase, mrs]);
+
+  return (
+    <div
+      className="border rounded-lg p-3 bg-card/80 space-y-3 min-h-[200px] flex flex-col"
+      data-testid="flush-task-inspector"
+    >
+      <div className="space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="font-mono text-xs font-bold text-primary">{row.customId || row.taskId}</p>
+            <p className="text-xs font-medium text-foreground leading-snug">{row.taskName}</p>
+          </div>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            {task?.url && (
+              <a
+                href={task.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[10px] text-primary hover:underline inline-flex items-center gap-0.5"
+              >
+                ClickUp <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {hasFlushAction && (
+              <button
+                type="button"
+                onClick={onToggleExclude}
+                className="text-[10px] font-semibold px-2 py-0.5 rounded border border-border hover:bg-muted whitespace-nowrap"
+              >
+                {isExcluded ? 'Incluir no Flush' : 'Pular neste Flush'}
+              </button>
+            )}
+          </div>
+        </div>
+        <span
+          className={`inline-block px-2 py-0.5 rounded border text-[10px] font-semibold ${preflightActionBadgeClass(row.action)}`}
+        >
+          {FLUSH_PREFLIGHT_ACTION_LABEL[row.action]}
+        </span>
+      </div>
+
+      <div className="space-y-1">
+        <p className="text-[10px] font-semibold uppercase text-muted-foreground">Ação planejada</p>
+        {plannedActionDetail}
+      </div>
+
+      {mrs.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-[10px] font-semibold uppercase text-muted-foreground">MRs vinculadas</p>
+          <ul className="space-y-1 max-h-32 overflow-y-auto text-[11px]">
+            {mrs.map((mr) => {
+              const st = getMrPipelineStatus(mr);
+              const webUrl = (mr as GitLabMR & { web_url?: string }).web_url;
+              return (
+                <li
+                  key={mr.iid ?? mr.title}
+                  className="flex items-center justify-between gap-2 border rounded px-2 py-1 bg-muted/40"
+                >
+                  <span className="font-mono min-w-0 truncate">
+                    !{mr.iid}{' '}
+                    <span className="text-muted-foreground font-sans">
+                      {mr.project_path} · {mr.source_branch || '?'} → {mr.target_branch || '?'}
+                    </span>
+                    {st ? (
+                      <span className="ml-1 text-[10px] text-sky-700 dark:text-sky-400">({st})</span>
+                    ) : null}
+                  </span>
+                  {webUrl ? (
+                    <a
+                      href={webUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="shrink-0 text-[10px] text-primary hover:underline inline-flex items-center gap-0.5"
+                    >
+                      GitLab <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className="space-y-1 flex-1 min-h-0">
+        <p className="text-[10px] font-semibold uppercase text-muted-foreground">
+          Comentários ClickUp
+        </p>
+        <div className="max-h-48 overflow-y-auto space-y-2 border rounded p-2 bg-muted/30 text-[11px]">
+          {commentsLoading ? (
+            <p className="text-muted-foreground flex items-center gap-1">
+              <Loader2 className="w-3 h-3 animate-spin" /> Carregando…
+            </p>
+          ) : comments.length === 0 ? (
+            <p className="text-muted-foreground">Nenhum comentário.</p>
+          ) : (
+            comments.map((c) => {
+              const text = c.text ?? (c as { comment_text?: string }).comment_text ?? '';
+              const author =
+                (c as { user?: string }).user ??
+                (c as { user?: { username?: string } }).user?.username ??
+                '—';
+              return (
+                <div key={c.id || text.slice(0, 20)} className="border-b border-border/60 pb-2 last:border-0">
+                  <p className="text-[10px] text-muted-foreground">
+                    {author} · {formatInspectorCommentDate((c as { date?: string }).date)}
+                  </p>
+                  <p className="text-foreground whitespace-pre-wrap">{text}</p>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function collectConflictingMRs(mrs: any[]): ConflictingMRInfo[] {
+  return mrs
+    .filter(
+      (mr) =>
+        Boolean(mr.has_conflicts) ||
+        mr.merge_status === 'cannot_be_merged' ||
+        mr.detailed_merge_status === 'conflict',
+    )
+    .map((mr) => ({
+      mrIid: mr.iid ?? mr.id,
+      mrTitle: mr.title,
+      projectName: mr.project_path,
+      targetBranch: mr.target_branch,
+    }));
 }
 
 export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSuccess }) => {
@@ -62,11 +440,17 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
     advanced: 0,
     retried: 0,
     running: 0,
+    returned: 0,
     skipped: 0,
   });
-  /** null = ainda carregando; map taskId → iids */
-  const [mrIidsByTask, setMrIidsByTask] = useState<Record<string, number[]> | null>(null);
+  /** null = ainda carregando; map taskId → MRs do GitLab */
+  const [mrsByTask, setMrsByTask] = useState<Record<string, FlushPreflightMrSnapshot[]> | null>(
+    null,
+  );
+  const queryClient = useQueryClient();
   const [preflightError, setPreflightError] = useState<string | null>(null);
+  const [inspectedTaskId, setInspectedTaskId] = useState<string | null>(null);
+  const [excludedTaskIds, setExcludedTaskIds] = useState<Set<string>>(() => new Set());
 
   const approveMRMutation = useApproveMR();
   const mergeMRMutation = useMergeMR();
@@ -74,6 +458,8 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
   const retryPipelineMutation = useRetryMRPipeline();
   const returnToCorrectionMutation = useReturnToCorrectionForConflict();
   const returnWithReasonMutation = useReturnWithReason();
+  const branchMapVersion = useBranchMapVersion();
+  void branchMapVersion;
 
   const candidateTasks = useMemo(
     () =>
@@ -86,13 +472,15 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
   useEffect(() => {
     if (!isOpen) {
-      setMrIidsByTask(null);
+      setMrsByTask(null);
       setPreflightError(null);
+      setInspectedTaskId(null);
+      setExcludedTaskIds(new Set());
       return;
     }
 
     let cancelled = false;
-    setMrIidsByTask(null);
+    setMrsByTask(null);
     setPreflightError(null);
 
     const load = async () => {
@@ -101,19 +489,16 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           candidateTasks.map(async (task) => {
             const res = await fetch(`/api/gitlab/tasks/${task.id}/mrs`);
             if (!res.ok) throw new Error(`Falha ao obter MRs de ${task.custom_id || task.id}`);
-            const mrs: Array<{ iid?: number }> = await res.json();
-            const iids = (mrs || [])
-              .map((mr) => Number(mr.iid))
-              .filter((iid) => Number.isFinite(iid));
-            return [task.id, iids] as const;
+            const mrs: FlushPreflightMrSnapshot[] = await res.json();
+            return [task.id, mrs || []] as const;
           }),
         );
         if (cancelled) return;
-        setMrIidsByTask(Object.fromEntries(entries));
+        setMrsByTask(Object.fromEntries(entries));
       } catch (err: any) {
         if (cancelled) return;
         setPreflightError(err?.message || 'Falha ao carregar pré-voo do Flush');
-        setMrIidsByTask({});
+        setMrsByTask({});
       }
     };
 
@@ -123,29 +508,95 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
     };
   }, [isOpen, candidateTasks]);
 
+  const resolveProofAttested = useCallback(
+    (taskId: string) => {
+      if (isProofAttestedInSession(taskId)) return true;
+      const comments = queryClient.getQueryData(taskQueryKeys.comments(taskId)) as
+        | Array<{ text?: string | null; comment_text?: string | null }>
+        | undefined;
+      return hasProofAttestedComment(comments ?? null);
+    },
+    [queryClient],
+  );
+
   const preflightRows: FlushPreflightRow[] = useMemo(() => {
     return candidateTasks.map((task) => {
-      const mrIids = mrIidsByTask ? mrIidsByTask[task.id] ?? [] : null;
-      const proofAttested = isProofAttestedInSession(task.id);
+      const mrs = mrsByTask ? mrsByTask[task.id] ?? [] : null;
+      const mrIids =
+        mrs == null
+          ? null
+          : mrs.map((mr) => Number(mr.iid)).filter((iid) => Number.isFinite(iid));
+      const proofAttested = resolveProofAttested(task.id);
       const allDiffsReviewed =
         mrIids != null && areAllMrsDiffReviewedInSession(task.id, mrIids);
+      const crModel =
+        mrs != null ? resolveEffectiveCrModel(task.tags, mrs as GitLabMR[]) : 'old';
+      const readiness =
+        mrs != null && crModel === 'new'
+          ? evaluateTaskMergeReadiness(task, mrs as GitLabMR[], null, true)
+          : null;
+      const wrongBaseCount =
+        mrs != null ? listWrongBaseBranches(task.name, mrs as GitLabMR[]).length : 0;
+
       return {
         taskId: task.id,
         customId: task.custom_id || undefined,
         taskName: task.name,
-        status: classifyFlushChecklistStatus({
+        action: classifyFlushPreflightAction({
+          mrs,
+          taskHasConflicts: Boolean(task.has_conflicts),
           proofAttested,
-          mrIids,
           allDiffsReviewed,
+          baseOk: readiness?.baseOk,
+          synced: readiness?.synced,
+          wrongBaseCount,
+          runPipelines,
         }),
       };
     });
-  }, [candidateTasks, mrIidsByTask]);
+  }, [candidateTasks, mrsByTask, runPipelines, resolveProofAttested]);
+
+  const sortedPreflightRows = useMemo(() => {
+    return [...preflightRows].sort((a, b) => {
+      const pa = preflightSortPriority(a.action);
+      const pb = preflightSortPriority(b.action);
+      if (pa !== pb) return pa - pb;
+      return (a.customId || a.taskId).localeCompare(b.customId || b.taskId);
+    });
+  }, [preflightRows]);
 
   const preflightSummary = useMemo(
-    () => summarizeFlushChecklistPreflight(preflightRows.map((r) => r.status)),
+    () => summarizeFlushPreflightBuckets(preflightRows.map((r) => r.action)),
     [preflightRows],
   );
+
+  const taskById = useMemo(() => {
+    return Object.fromEntries(candidateTasks.map((t) => [t.id, t]));
+  }, [candidateTasks]);
+
+  useEffect(() => {
+    if (!isOpen || sortedPreflightRows.length === 0) return;
+    setInspectedTaskId((prev) => {
+      if (prev && sortedPreflightRows.some((r) => r.taskId === prev)) return prev;
+      const firstWithAction = sortedPreflightRows.find(
+        (r) => r.action.startsWith('auto_') || r.action === 'ready_to_advance',
+      );
+      return (firstWithAction ?? sortedPreflightRows[0]).taskId;
+    });
+  }, [isOpen, sortedPreflightRows]);
+
+  const toggleTaskExcluded = useCallback((taskId: string) => {
+    setExcludedTaskIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }, []);
+
+  const inspectedRow = sortedPreflightRows.find((r) => r.taskId === inspectedTaskId);
+  const inspectedMrs =
+    inspectedTaskId && mrsByTask ? mrsByTask[inspectedTaskId] ?? [] : [];
 
   if (!isOpen) return null;
 
@@ -157,6 +608,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
     let advancedCount = 0;
     let retriedCount = 0;
     let runningCount = 0;
+    let returnedCount = 0;
     let skippedCount = 0;
 
     const totalCount = candidateTasks.length;
@@ -171,6 +623,20 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
         total: totalCount,
         currentTaskName: `[${customId}] ${task.name}`,
       });
+
+      if (excludedTaskIds.has(task.id)) {
+        skippedCount++;
+        newLogs.push({
+          taskId: task.id,
+          customId,
+          taskName: task.name,
+          type: 'skipped',
+          message: 'Pulada manualmente neste Flush',
+          details: 'Desmarcada no pré-voo; nenhuma ação automática ou avanço aplicado.',
+        });
+        setLogs([...newLogs]);
+        continue;
+      }
 
       const hasBackEndOk = Boolean(
         task.has_back_ok ||
@@ -208,18 +674,126 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
         const mrIids = mrs
           .map((mr) => Number(mr.iid))
           .filter((iid) => Number.isFinite(iid));
-        const proofAttested = isProofAttestedInSession(task.id);
+        const proofAttested = resolveProofAttested(task.id);
         const allDiffsReviewed = areAllMrsDiffReviewedInSession(task.id, mrIids);
+        const readiness = evaluateTaskMergeReadiness(task, mrs, null, true);
+        const wrongBases = listWrongBaseBranches(task.name, mrs);
+
+        const retryPipelineForMr = (mr: FlushMrRow) =>
+          retryPipelineMutation.mutateAsync({
+            ...buildCrActionContext({ task, mr: mr as Partial<GitLabMR> }),
+            mrIid: mr.iid as number,
+            projectPath: mr.project_path,
+            taskId: task.id,
+          });
+
+        // 1) Conflitos — independente de prova/diff
+        if (taskMrsHaveMergeConflict(mrs, Boolean(task.has_conflicts))) {
+          const conflictingMRs = collectConflictingMRs(mrs);
+          await returnToCorrectionMutation.mutateAsync({
+            ...buildCrActionContext({ task }),
+            taskId: task.id,
+            conflictingMRs: conflictingMRs.length > 0 ? conflictingMRs : undefined,
+          });
+          returnedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'returned',
+            message: 'Retornada para Correção (Conflito de Merge)',
+            details:
+              'Tag cr-front-end-corrigir adicionada e status alterado para em correção (sem exigir prova/diff).',
+          });
+          setLogs([...newLogs]);
+          continue;
+        }
+
+        // 2) Base errada / MR desatualizada
+        const shouldReturnWrongBase =
+          wrongBases.length > 0 || (crModel === 'new' && !readiness.baseOk);
+        const shouldReturnNotSynced = crModel === 'new' && !readiness.synced;
+        if (shouldReturnWrongBase || shouldReturnNotSynced) {
+          const reasonId =
+            mismatchToReturnReason(readiness.baseMismatch) ||
+            (shouldReturnNotSynced ? 'mr_not_synced' : 'other');
+          await returnWithReasonMutation.mutateAsync({
+            ...buildCrActionContext({ task }),
+            taskId: task.id,
+            reasonId,
+            wrongBases,
+          });
+          returnedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'returned',
+            message: shouldReturnWrongBase
+              ? `Devolvida (base errada — ${reasonId})`
+              : `Devolvida (MR desatualizada — ${reasonId})`,
+            details: 'Base/sync corrigidos automaticamente; prova/diff não era pré-requisito.',
+          });
+          setLogs([...newLogs]);
+          continue;
+        }
+
+        // 3) Pipelines objetivas
+        const pipelineOutcome = await flushObjectivePipelines({
+          mrs,
+          runPipelines,
+          retryPipeline: retryPipelineForMr,
+        });
+        if (pipelineOutcome.logType === 'retried') {
+          retriedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'retried',
+            message: pipelineOutcome.message,
+            details: pipelineOutcome.details,
+          });
+          setLogs([...newLogs]);
+          continue;
+        }
+        if (pipelineOutcome.logType === 'running') {
+          runningCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'running',
+            message: pipelineOutcome.message,
+            details: pipelineOutcome.details,
+          });
+          setLogs([...newLogs]);
+          continue;
+        }
+
+        const pipelinesGreen = evaluateFlushMrsPipelineState(mrs).allSuccess;
+        if (!pipelinesGreen && !runPipelines) {
+          skippedCount++;
+          newLogs.push({
+            taskId: task.id,
+            customId,
+            taskName: task.name,
+            type: 'skipped',
+            message: 'Ignorada: Pipeline não executada (disparo de pipelines desativado).',
+            details: 'Ative o disparo de pipelines ou corrija manualmente antes de avançar.',
+          });
+          setLogs([...newLogs]);
+          continue;
+        }
 
         if (crModel === 'new') {
           try {
-            const readiness = evaluateTaskMergeReadiness(task, mrs, null, true);
             const flushDecision = canFlushAdvanceTask({
               proofAttested,
               allDiffsReviewed,
               mrCount: mrs.length,
-              baseOk: readiness.baseOk,
-              synced: readiness.synced,
+              baseOk: true,
+              synced: true,
               model: 'new',
               gateAllowed: readiness.gate.allowed,
               approveOnly: readiness.gate.approveOnly === true,
@@ -227,49 +801,31 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
             if (flushDecision.action === 'skip') {
               skippedCount++;
-              const checklistMsg =
-                flushDecision.reason === 'checklist_incomplete'
-                  ? !proofAttested
-                    ? `Modelo novo: ${PROOF_ATTESTATION_REASON}`
-                    : 'Modelo novo: diff não revisado em todas as MRs'
-                  : flushDecision.reason === 'gate_blocked'
+              if (flushDecision.reason === 'checklist_incomplete') {
+                const checklistMsg = !proofAttested
+                  ? `Modelo novo: ${PROOF_ATTESTATION_REASON}`
+                  : 'Modelo novo: diff não revisado em todas as MRs';
+                newLogs.push({
+                  taskId: task.id,
+                  customId,
+                  taskName: task.name,
+                  type: 'skipped',
+                  message: 'Aguardando revisão humana (prova/diff)',
+                  details: `${checklistMsg} — conflitos, base e pipelines já estão OK.`,
+                });
+              } else {
+                const checklistMsg =
+                  flushDecision.reason === 'gate_blocked'
                     ? `Modelo novo: merge bloqueado — ${readiness.gate.reason}`
                     : 'Modelo novo: ignorada';
-              newLogs.push({
-                taskId: task.id,
-                customId,
-                taskName: task.name,
-                type: 'skipped',
-                message: checklistMsg,
-                details:
-                  flushDecision.reason === 'checklist_incomplete'
-                    ? 'Abra a task, complete o checklist (prova + diff em todas as MRs) e rode o flush de novo.'
-                    : undefined,
-              });
-              setLogs([...newLogs]);
-              continue;
-            }
-
-            if (flushDecision.action === 'auto_return') {
-              const reasonId =
-                mismatchToReturnReason(readiness.baseMismatch) ||
-                (!readiness.synced ? 'mr_not_synced' : 'other');
-              const wrongBases = listWrongBaseBranches(task.name, mrs);
-              await returnWithReasonMutation.mutateAsync({
-                ...buildCrActionContext({ task }),
-                taskId: task.id,
-                reasonId,
-                wrongBases,
-              });
-              skippedCount++;
-              newLogs.push({
-                taskId: task.id,
-                customId,
-                taskName: task.name,
-                type: 'skipped',
-                message: `Modelo novo: devolvida (${reasonId})`,
-                details: readiness.gate.reason || 'Base/sync inválidos — lote continua',
-              });
+                newLogs.push({
+                  taskId: task.id,
+                  customId,
+                  taskName: task.name,
+                  type: 'skipped',
+                  message: checklistMsg,
+                });
+              }
               setLogs([...newLogs]);
               continue;
             }
@@ -334,7 +890,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           continue;
         }
 
-        // Modelo antigo: checklist (prova + diff) antes de avançar
+        // Modelo antigo: avanço só com prova + diff (higiene já aplicada acima)
         const oldFlushDecision = canFlushAdvanceTask({
           proofAttested,
           allDiffsReviewed,
@@ -346,84 +902,34 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
         });
         if (oldFlushDecision.action === 'skip') {
           skippedCount++;
+          const checklistMsg = !proofAttested
+            ? `Modelo antigo: ${PROOF_ATTESTATION_REASON}`
+            : 'Modelo antigo: diff não revisado em todas as MRs';
           newLogs.push({
             taskId: task.id,
             customId,
             taskName: task.name,
             type: 'skipped',
-            message: !proofAttested
-              ? `Modelo antigo: ${PROOF_ATTESTATION_REASON}`
-              : 'Modelo antigo: diff não revisado em todas as MRs',
-            details:
-              'Abra a task, complete o checklist (prova + diff em todas as MRs) e rode o flush de novo.',
+            message: 'Aguardando revisão humana (prova/diff)',
+            details: `${checklistMsg} — conflitos, base e pipelines já estão OK.`,
           });
           setLogs([...newLogs]);
           continue;
         }
 
-        // Checa se há MRs com conflito de merge
-        const conflictingMRs: ConflictingMRInfo[] = mrs
-          .filter(
-            (mr) =>
-              Boolean(mr.has_conflicts) ||
-              mr.merge_status === 'cannot_be_merged' ||
-              mr.detailed_merge_status === 'conflict'
-          )
-          .map((mr) => ({
-            mrIid: mr.iid ?? mr.id,
-            mrTitle: mr.title,
-            projectName: mr.project_path,
-            targetBranch: mr.target_branch,
-          }));
-
-        if (conflictingMRs.length > 0 || task.has_conflicts) {
-          await returnToCorrectionMutation.mutateAsync({
-            ...buildCrActionContext({ task }),
-            taskId: task.id,
-            conflictingMRs: conflictingMRs.length > 0 ? conflictingMRs : undefined,
-          });
-          skippedCount++;
-          newLogs.push({
-            taskId: task.id,
-            customId,
-            taskName: task.name,
-            type: 'skipped',
-            message: 'Retornada para Correção (Conflito de Merge)',
-            details: 'Tag cr-front-end-corrigir adicionada, status alterado para "em correção" e comentário publicado no ClickUp.',
-          });
-          setLogs([...newLogs]);
-          continue;
-        }
-
-        let taskRetried = false;
         let taskAdvanced = false;
-        let taskRunning = false;
-        let retriedMRCount = 0;
 
         for (const mr of mrs) {
           const mrIid = mr.iid;
           const pipelineStatus = mr.pipeline?.status || mr.pipeline_status;
 
-          if (pipelineStatus === 'success') {
+          if (pipelineCountsAsSuccess(pipelineStatus, mr.pipeline?.jobs)) {
             if (!isMixed || hasBackEndOk) {
               await approveMRMutation.mutateAsync({
                 ...buildCrActionContext({ task, mr }),
                 mrIid,
               });
               taskAdvanced = true;
-            }
-          } else if (pipelineStatus === 'running' || pipelineStatus === 'pending') {
-            taskRunning = true;
-          } else {
-            // Pipeline falhada, cancelada ou não rodou -> Acionar/Reiniciar Pipeline no GitLab (se ativado)
-            if (runPipelines) {
-              await retryPipelineMutation.mutateAsync({
-                ...buildCrActionContext({ task, mr }),
-                mrIid,
-                projectPath: mr.project_path,
-              });
-              taskRetried = true;
-              retriedMRCount++;
             }
           }
         }
@@ -447,26 +953,6 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             message: 'Aprovada e Movida para QA!',
             details: `Pipelines passaram com sucesso no GitLab (${mrs.length} MR(s)). MR(s) aprovado(s) e status alterado para QA.`,
           });
-        } else if (taskRetried) {
-          retriedCount++;
-          newLogs.push({
-            taskId: task.id,
-            customId,
-            taskName: task.name,
-            type: 'retried',
-            message: `Pipeline acionada/reiniciada em ${retriedMRCount} MR(s) no GitLab.`,
-            details: 'A pipeline de um ou mais MRs não havia rodado ou falhou. Requisição de retry/execução enviada.',
-          });
-        } else if (taskRunning) {
-          runningCount++;
-          newLogs.push({
-            taskId: task.id,
-            customId,
-            taskName: task.name,
-            type: 'running',
-            message: 'Pipeline em andamento.',
-            details: 'Aguardando a conclusão da pipeline no GitLab.',
-          });
         } else if (isMixed && !hasBackEndOk) {
           skippedCount++;
           newLogs.push({
@@ -476,16 +962,6 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             type: 'skipped',
             message: 'Ignorada: Tarefa Mista aguardando aprovação do Back-end.',
             details: 'Necessária a tag cr-back-end-ok antes de mover para QA.',
-          });
-        } else if (!runPipelines && !taskAdvanced && !taskRunning) {
-          skippedCount++;
-          newLogs.push({
-            taskId: task.id,
-            customId,
-            taskName: task.name,
-            type: 'skipped',
-            message: 'Ignorada: Pipeline não executada (disparo de pipelines desativado).',
-            details: 'A opção "Disparar/Reiniciar pipelines no GitLab" estava desativada.',
           });
         }
       } catch (err: any) {
@@ -507,6 +983,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
       advanced: advancedCount,
       retried: retriedCount,
       running: runningCount,
+      returned: returnedCount,
       skipped: skippedCount,
     });
 
@@ -522,21 +999,21 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-in fade-in duration-200"
+      className="cr-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
       data-testid="flush-modal"
     >
-      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-2xl shadow-2xl overflow-hidden text-slate-100 flex flex-col max-h-[85vh]">
+      <div className="cr-modal-panel bg-card border rounded-xl w-full max-w-5xl shadow-2xl overflow-hidden text-foreground flex flex-col max-h-[90vh]">
         {/* Modal Header */}
-        <div className="p-4 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between">
+        <div className="p-4 border-b border bg-muted/70 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 bg-amber-500/20 border border-amber-500/40 rounded-lg text-amber-400">
+            <div className="p-1.5 bg-amber-500/20 border-amber-500/40 rounded-lg text-amber-400">
               <Zap className="w-5 h-5 fill-amber-400/30" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
                 Processador de Flush (Pipelines & Liberação em Lote)
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-muted-foreground">
                 Verifica automaticamente tarefas 100%, dispara pipelines pendentes e move as concluídas para QA.
               </p>
             </div>
@@ -545,7 +1022,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
             type="button"
             onClick={onClose}
             disabled={isProcessing}
-            className="text-slate-400 hover:text-slate-200 p-1 rounded-lg transition-colors disabled:opacity-40"
+            className="text-muted-foreground hover:text-foreground p-1 rounded-lg transition-colors disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
@@ -555,10 +1032,10 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
         <div className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
           {/* Options Section */}
           {!isProcessing && (
-            <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-lg flex items-center justify-between gap-3">
+            <div className="p-3 bg-muted/80 border rounded-lg flex items-center justify-between gap-3">
               <label
                 htmlFor="run-pipelines-checkbox"
-                className="flex items-center gap-2.5 cursor-pointer text-xs font-medium text-slate-200"
+                className="flex items-center gap-2.5 cursor-pointer text-xs font-medium text-foreground"
               >
                 <input
                   type="checkbox"
@@ -567,12 +1044,12 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                   checked={runPipelines}
                   onChange={(e) => setRunPipelines(e.target.checked)}
                   disabled={isProcessing}
-                  className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-amber-500 focus:ring-amber-500"
+                  className="w-4 h-4 rounded border bg-card text-amber-500 focus:ring-amber-500"
                 />
                 <span>Disparar/Reiniciar pipelines no GitLab (quando falhadas ou pendentes)</span>
               </label>
               {!runPipelines && (
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-950 text-amber-300 border border-amber-800 shrink-0">
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 border bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/70">
                   Sem disparo de pipelines
                 </span>
               )}
@@ -582,100 +1059,158 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           {/* Pré-voo do checklist */}
           {!isProcessing && !isFinished && (
             <div
-              className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-lg space-y-3 text-slate-300"
+              className="p-3.5 bg-muted/60 border rounded-lg space-y-3 text-foreground"
               data-testid="flush-preflight"
             >
-              <div className="flex items-center gap-2 font-semibold text-slate-200 text-xs">
-                <Layers className="w-4 h-4 text-blue-400" />
+              <div className="flex items-center gap-2 font-semibold text-foreground text-xs">
+                <Layers className="w-4 h-4 text-primary" />
                 <span>
                   Pré-voo: {candidateTasks.length} em Code Review
-                  {mrIidsByTask == null ? ' · carregando MRs…' : null}
+                  {mrsByTask == null ? ' · carregando MRs…' : null}
                 </span>
               </div>
 
               {preflightError && (
-                <p className="text-[11px] text-rose-300" data-testid="flush-preflight-error">
+                <p
+                  className="text-[11px] text-rose-800 dark:text-rose-300"
+                  data-testid="flush-preflight-error"
+                >
                   {preflightError}
                 </p>
               )}
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
-                <div
-                  className="rounded border border-emerald-800/60 bg-emerald-950/40 px-2 py-1.5"
-                  data-testid="flush-preflight-ready-count"
-                >
-                  <span className="text-emerald-400 block uppercase text-[10px]">Checklist ok</span>
-                  <strong className="text-emerald-200 text-base">{preflightSummary.ready}</strong>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div className={PREFLIGHT_SUMMARY_READY} data-testid="flush-preflight-ready-count">
+                  <span className={`${PREFLIGHT_SUMMARY_READY_LABEL} block uppercase text-[10px]`}>
+                    Prontas p/ avançar
+                  </span>
+                  <strong className="text-base">{preflightSummary.ready}</strong>
+                </div>
+                <div className={PREFLIGHT_SUMMARY_AUTO} data-testid="flush-preflight-auto-count">
+                  <span className={`${PREFLIGHT_SUMMARY_AUTO_LABEL} block uppercase text-[10px]`}>
+                    Ações automáticas
+                  </span>
+                  <strong className="text-base">{preflightSummary.auto}</strong>
                 </div>
                 <div
-                  className="rounded border border-amber-800/60 bg-amber-950/40 px-2 py-1.5"
+                  className={PREFLIGHT_SUMMARY_BLOCKED}
                   data-testid="flush-preflight-blocked-count"
                 >
-                  <span className="text-amber-400 block uppercase text-[10px]">Vão ser ignoradas</span>
-                  <strong className="text-amber-200 text-base">{preflightSummary.blocked}</strong>
+                  <span className={`${PREFLIGHT_SUMMARY_BLOCKED_LABEL} block uppercase text-[10px]`}>
+                    Só aguardando revisão
+                  </span>
+                  <strong className="text-base">{preflightSummary.blocked}</strong>
                 </div>
-                <div className="rounded border border-slate-700 bg-slate-900/60 px-2 py-1.5">
-                  <span className="text-slate-400 block uppercase text-[10px]">Carregando</span>
-                  <strong className="text-slate-200 text-base">{preflightSummary.loading}</strong>
+                <div className={PREFLIGHT_SUMMARY_NEUTRAL}>
+                  <span className={`${PREFLIGHT_SUMMARY_NEUTRAL_LABEL} block uppercase text-[10px]`}>
+                    Carregando
+                  </span>
+                  <strong className="text-base">{preflightSummary.loading}</strong>
                 </div>
               </div>
 
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                O lote só avança/mergeia tasks com prova + diff em todas as MRs. Complete o checklist no detalhe e abra o Flush de novo.
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                O Flush devolve automaticamente conflitos/base errada e dispara pipelines mesmo sem prova atestada.
+                Apenas aprovar/mergear exige prova + diff revisado.
               </p>
 
-              {preflightRows.length > 0 && (
-                <ul
-                  className="max-h-40 overflow-y-auto space-y-1 border-t border-slate-800 pt-2"
-                  data-testid="flush-preflight-list"
-                >
-                  {preflightRows.map((row) => {
-                    let badge =
-                      'bg-slate-800 text-slate-300 border-slate-700';
-                    if (row.status === 'ready') {
-                      badge = 'bg-emerald-950 text-emerald-300 border-emerald-800';
-                    } else if (row.status === 'loading') {
-                      badge = 'bg-blue-950 text-blue-300 border-blue-800';
-                    } else {
-                      badge = 'bg-amber-950 text-amber-300 border-amber-800';
-                    }
-                    return (
-                      <li
-                        key={row.taskId}
-                        className="flex items-center justify-between gap-2 text-[11px]"
-                        data-testid={`flush-preflight-row-${row.taskId}`}
-                      >
-                        <span className="truncate min-w-0">
-                          <span className="font-mono text-blue-400 font-semibold">
-                            {row.customId || row.taskId}
-                          </span>{' '}
-                          <span className="text-slate-400">{row.taskName}</span>
-                        </span>
-                        <span
-                          className={`shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badge}`}
+              {sortedPreflightRows.length > 0 && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 border-t border pt-3">
+                  <ul
+                    className="lg:col-span-6 max-h-[42vh] overflow-y-auto space-y-1"
+                    data-testid="flush-preflight-list"
+                  >
+                    {sortedPreflightRows.map((row) => {
+                      const isSelected = row.taskId === inspectedTaskId;
+                      const isExcluded = excludedTaskIds.has(row.taskId);
+                      const hasToggle =
+                        row.action.startsWith('auto_') || row.action === 'ready_to_advance';
+                      return (
+                        <li
+                          key={row.taskId}
+                          className={`flex items-center gap-2 text-[11px] rounded px-1.5 py-1 cursor-pointer border ${
+                            isSelected
+                              ? 'border-primary/50 bg-primary/5'
+                              : 'border-transparent hover:bg-muted/50'
+                          } ${isExcluded ? 'opacity-60' : ''}`}
+                          data-testid={`flush-preflight-row-${row.taskId}`}
+                          onClick={() => setInspectedTaskId(row.taskId)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setInspectedTaskId(row.taskId);
+                            }
+                          }}
+                          role="button"
+                          tabIndex={0}
                         >
-                          {FLUSH_CHECKLIST_STATUS_LABEL[row.status]}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                          {hasToggle ? (
+                            <input
+                              type="checkbox"
+                              checked={!isExcluded}
+                              data-testid={`flush-toggle-task-${row.taskId}`}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                toggleTaskExcluded(row.taskId);
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-3.5 h-3.5 shrink-0 rounded border"
+                              aria-label={`Incluir ${row.customId || row.taskId} no Flush`}
+                            />
+                          ) : (
+                            <span className="w-3.5 shrink-0" />
+                          )}
+                          <span className="truncate min-w-0 flex-1">
+                            <span className="font-mono text-primary font-semibold">
+                              {row.customId || row.taskId}
+                            </span>{' '}
+                            <span className="text-muted-foreground">{row.taskName}</span>
+                          </span>
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${preflightActionBadgeClass(row.action)}`}
+                          >
+                            {FLUSH_PREFLIGHT_ACTION_LABEL[row.action]}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <div className="lg:col-span-6">
+                    {inspectedRow ? (
+                      <FlushTaskInspector
+                        task={taskById[inspectedRow.taskId]}
+                        row={inspectedRow}
+                        mrs={inspectedMrs}
+                        isExcluded={excludedTaskIds.has(inspectedRow.taskId)}
+                        onToggleExclude={() => toggleTaskExcluded(inspectedRow.taskId)}
+                        enabled={isOpen && Boolean(inspectedRow.taskId)}
+                      />
+                    ) : (
+                      <div
+                        className="border rounded-lg p-4 text-muted-foreground text-xs"
+                        data-testid="flush-task-inspector"
+                      >
+                        Selecione uma tarefa na lista.
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           )}
 
           {/* Progress / Processing State */}
           {isProcessing && (
-            <div className="p-4 bg-blue-950/40 border border-blue-800/80 rounded-lg space-y-2.5">
+            <div className="p-4 bg-primary/10 border-primary/30 rounded-lg space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-blue-200 font-semibold">
-                  <Loader2 className="w-4 h-4 text-blue-400 animate-spin shrink-0" />
+                <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300 font-semibold">
+                  <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />
                   <span>
                     Processando Flush ({progress.current} de {progress.total})
                   </span>
                 </div>
                 <span
-                  className="font-mono text-blue-300 font-bold"
+                  className="font-mono text-blue-600 dark:text-blue-400 font-bold"
                   data-testid="flush-progress-percentage"
                 >
                   {progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0}%
@@ -683,9 +1218,9 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               </div>
 
               {/* Progress Bar Track */}
-              <div className="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden border border-blue-900/60">
+              <div className="w-full bg-muted rounded-full h-2.5 overflow-hidden border-primary/30">
                 <div
-                  className="bg-gradient-to-r from-blue-600 via-cyan-400 to-emerald-500 h-full transition-all duration-300 rounded-full"
+                  className="bg-primary h-full transition-[width] duration-200 ease-[var(--ease-out)] rounded-full"
                   style={{
                     width: `${progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0}%`,
                   }}
@@ -696,7 +1231,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
               {/* Current task being processed */}
               {progress.currentTaskName && (
                 <p
-                  className="text-[11px] text-slate-400 font-mono truncate"
+                  className="text-[11px] text-muted-foreground font-mono truncate"
                   title={progress.currentTaskName}
                   data-testid="flush-current-task"
                 >
@@ -709,35 +1244,59 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           {/* Stats Summary Bar */}
           {(isProcessing || isFinished || logs.length > 0) && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div className="p-2.5 bg-emerald-950/50 border border-emerald-800/60 rounded-lg flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div
+                className={`p-2.5 rounded-lg flex items-center gap-2 border ${PREFLIGHT_SUMMARY_READY}`}
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <div>
-                  <span className="text-[10px] text-emerald-400 font-medium uppercase block">Movidas p/ QA</span>
-                  <strong className="text-base text-emerald-200 font-bold">{stats.advanced}</strong>
+                  <span
+                    className={`text-[10px] font-medium uppercase block ${PREFLIGHT_SUMMARY_READY_LABEL}`}
+                  >
+                    Movidas p/ QA
+                  </span>
+                  <strong className="text-base font-bold">{stats.advanced}</strong>
                 </div>
               </div>
 
-              <div className="p-2.5 bg-amber-950/50 border border-amber-800/60 rounded-lg flex items-center gap-2">
-                <Play className="w-4 h-4 text-amber-400 shrink-0" />
+              <div
+                className={`p-2.5 rounded-lg flex items-center gap-2 border ${PREFLIGHT_SUMMARY_BLOCKED}`}
+              >
+                <Play className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
                 <div>
-                  <span className="text-[10px] text-amber-400 font-medium uppercase block">Pipelines Disparadas</span>
-                  <strong className="text-base text-amber-200 font-bold">{stats.retried}</strong>
+                  <span
+                    className={`text-[10px] font-medium uppercase block ${PREFLIGHT_SUMMARY_BLOCKED_LABEL}`}
+                  >
+                    Pipelines Disparadas
+                  </span>
+                  <strong className="text-base font-bold">{stats.retried}</strong>
                 </div>
               </div>
 
-              <div className="p-2.5 bg-blue-950/50 border border-blue-800/60 rounded-lg flex items-center gap-2">
-                <Clock className="w-4 h-4 text-blue-400 shrink-0" />
+              <div
+                className={`p-2.5 rounded-lg flex items-center gap-2 border ${PREFLIGHT_SUMMARY_AUTO}`}
+              >
+                <Clock className="w-4 h-4 text-sky-700 dark:text-sky-400 shrink-0" />
                 <div>
-                  <span className="text-[10px] text-blue-400 font-medium uppercase block">Em Execução</span>
-                  <strong className="text-base text-blue-200 font-bold">{stats.running}</strong>
+                  <span
+                    className={`text-[10px] font-medium uppercase block ${PREFLIGHT_SUMMARY_AUTO_LABEL}`}
+                  >
+                    Em Execução
+                  </span>
+                  <strong className="text-base font-bold">{stats.running}</strong>
                 </div>
               </div>
 
-              <div className="p-2.5 bg-slate-800/60 border border-slate-700/60 rounded-lg flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-slate-400 shrink-0" />
+              <div
+                className={`p-2.5 rounded-lg flex items-center gap-2 border ${PREFLIGHT_SUMMARY_NEUTRAL}`}
+              >
+                <ShieldAlert className="w-4 h-4 text-muted-foreground shrink-0" />
                 <div>
-                  <span className="text-[10px] text-slate-400 font-medium uppercase block">Com Pendências</span>
-                  <strong className="text-base text-slate-200 font-bold">{stats.skipped}</strong>
+                  <span
+                    className={`text-[10px] font-medium uppercase block ${PREFLIGHT_SUMMARY_NEUTRAL_LABEL}`}
+                  >
+                    Com Pendências
+                  </span>
+                  <strong className="text-base font-bold">{stats.skipped}</strong>
                 </div>
               </div>
             </div>
@@ -746,14 +1305,14 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
           {/* Log Section */}
           {logs.length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                <span className="font-semibold text-slate-300 text-xs">Histórico da Execução:</span>
+              <div className="flex items-center justify-between border-b border pb-1.5">
+                <span className="font-semibold text-foreground text-xs">Histórico da Execução:</span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setLogFilter('all')}
                     className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                      logFilter === 'all' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'
+                      logFilter === 'all' ? 'bg-accent text-white' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     Todos ({logs.length})
@@ -762,7 +1321,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                     type="button"
                     onClick={() => setLogFilter('advanced')}
                     className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                      logFilter === 'advanced' ? 'bg-emerald-800 text-emerald-200' : 'text-slate-400 hover:text-emerald-300'
+                      logFilter === 'advanced' ? 'bg-emerald-800 text-emerald-200' : 'text-muted-foreground hover:text-emerald-300'
                     }`}
                   >
                     QA ({stats.advanced})
@@ -771,7 +1330,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                     type="button"
                     onClick={() => setLogFilter('retried')}
                     className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                      logFilter === 'retried' ? 'bg-amber-800 text-amber-200' : 'text-slate-400 hover:text-amber-300'
+                      logFilter === 'retried' ? 'bg-amber-800 text-amber-200' : 'text-muted-foreground hover:text-amber-300'
                     }`}
                   >
                     Disparadas ({stats.retried})
@@ -780,7 +1339,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                     type="button"
                     onClick={() => setLogFilter('skipped')}
                     className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                      logFilter === 'skipped' ? 'bg-slate-800 text-slate-300' : 'text-slate-400 hover:text-slate-200'
+                      logFilter === 'skipped' ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     Pendentes ({stats.skipped})
@@ -790,26 +1349,23 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
 
               <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                 {filteredLogs.map((log, idx) => {
-                  let badgeClass = 'bg-slate-800 text-slate-300 border-slate-700';
-                  if (log.type === 'advanced') badgeClass = 'bg-emerald-950 text-emerald-300 border-emerald-800';
-                  if (log.type === 'retried') badgeClass = 'bg-amber-950 text-amber-300 border-amber-800';
-                  if (log.type === 'running') badgeClass = 'bg-blue-950 text-blue-300 border-blue-800';
+                  const badgeClass = flushLogBadgeClass(log.type);
 
                   return (
                     <div
                       key={idx}
-                      className="p-2 bg-slate-950/60 border border-slate-800/80 rounded flex items-start justify-between gap-2"
+                      className="p-2 bg-muted/60 border/80 rounded flex items-start justify-between gap-2"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-blue-400 shrink-0">
+                          <span className="font-mono font-bold text-primary shrink-0">
                             {log.customId || log.taskId}
                           </span>
-                          <span className="font-medium text-slate-200 truncate">{log.taskName}</span>
+                          <span className="font-medium text-foreground truncate">{log.taskName}</span>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">{log.message}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">{log.message}</p>
                         {log.details && (
-                          <p className="text-[10px] text-slate-500 font-mono mt-0.5">{log.details}</p>
+                          <p className="text-[10px] text-muted-foreground font-mono mt-0.5">{log.details}</p>
                         )}
                       </div>
 
@@ -818,6 +1374,7 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                         {log.type === 'retried' && 'Pipeline Disparada'}
                         {log.type === 'running' && 'Em Andamento'}
                         {log.type === 'skipped' && 'Ignorada'}
+                        {log.type === 'returned' && 'Devolvida'}
                       </span>
                     </div>
                   );
@@ -828,19 +1385,24 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950/50 flex items-center justify-between">
-          <span className="text-[11px] text-slate-400 font-mono" data-testid="flush-footer-summary">
-            {preflightSummary.ready} com checklist ok
+        <div className="p-4 border-t border bg-muted/50 flex items-center justify-between gap-3 min-w-0">
+          <span
+            className="min-w-0 flex-1 text-xs text-muted-foreground font-mono truncate"
+            data-testid="flush-footer-summary"
+          >
+            {preflightSummary.ready} prontas p/ avançar
+            {preflightSummary.auto > 0 ? ` · ${preflightSummary.auto} ações automáticas` : ''}
             {preflightSummary.blocked > 0
-              ? ` · ${preflightSummary.blocked} serão ignoradas`
+              ? ` · ${preflightSummary.blocked} aguardando revisão`
               : ''}
+            {excludedTaskIds.size > 0 ? ` · ${excludedTaskIds.size} pulada(s) manualmente` : ''}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isProcessing}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors font-medium"
+              className="px-3.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-foreground transition-colors font-medium whitespace-nowrap shrink-0"
             >
               {isFinished ? 'Fechar' : 'Cancelar'}
             </button>
@@ -867,17 +1429,19 @@ export const FlushModal: React.FC<FlushModalProps> = ({ isOpen, onClose, onSucce
                       : undefined
                 }
                 data-testid="start-flush-btn"
-                className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center gap-2 transition-colors shadow-lg shadow-amber-600/20 disabled:opacity-50"
+                className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center gap-2 transition-colors shadow-lg shadow-amber-600/20 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 {isProcessing ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Processando Flush...
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span className="whitespace-nowrap">Processando Flush...</span>
                   </>
                 ) : (
                   <>
-                    <Zap className="w-3.5 h-3.5 fill-white" />
-                    {isFinished ? 'Executar Novamente' : 'Iniciar Flush'}
+                    <Zap className="w-3.5 h-3.5 fill-white shrink-0" />
+                    <span className="whitespace-nowrap">
+                      {isFinished ? 'Executar Novamente' : 'Iniciar Flush'}
+                    </span>
                   </>
                 )}
               </button>

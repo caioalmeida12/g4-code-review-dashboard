@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import type { ClickUpTask, TaskFilterParams } from '../../types/task';
+import type { ClickUpTask, TaskFilterParams, TaskStatus } from '../../types/task';
 import type { ClickUpCommentPreview } from '../../utils/clickupComments';
 import { parseClickUpTaskRefs } from '../../utils/parseClickUpTaskRefs';
 
@@ -44,6 +44,27 @@ export function filterTasksBySearch(tasks: ClickUpTask[], search?: string): Clic
       task.id?.toLowerCase().includes(q) ||
       task.tags?.some((tag) => tag.name?.toLowerCase().includes(q)),
   );
+}
+
+const TASK_STATUS_ALIASES: Record<Exclude<TaskStatus, 'all'>, string[]> = {
+  'code-review': ['code review', 'code-review'],
+  qa: ['qa', 'em homologação qa', 'em homologacao qa', 'homologação qa', 'homologacao qa'],
+  correcao: [
+    'correção',
+    'correcao',
+    'em correção',
+    'em correcao',
+    'pendência/correção',
+    'pendencia/correcao',
+  ],
+  aprovado: ['aprovado', 'aprovados', 'concluido', 'concluído', 'finalizadas', 'finalizada'],
+};
+
+export function matchesTaskStatus(task: ClickUpTask, status?: TaskStatus): boolean {
+  if (!status || status === 'all') return true;
+  const normalized = (task.status?.status || '').toLowerCase().trim();
+  const aliases = TASK_STATUS_ALIASES[status];
+  return aliases.some((alias) => normalized === alias.toLowerCase());
 }
 
 export function mergeTasksById(listTasks: ClickUpTask[], explicitTasks: ClickUpTask[]): ClickUpTask[] {
@@ -106,13 +127,24 @@ export const useTasks = (filters: TaskFilterParams = {}) => {
     staleTime: 1000 * 60 * 5,
   });
 
+  const hasExplicitRefs = refs.length > 0;
+
+  const allRefTasks = useMemo((): ClickUpTask[] => {
+    if (!hasExplicitRefs) return [];
+    return filterTasksBySearch(byIdQuery.data ?? [], search);
+  }, [byIdQuery.data, hasExplicitRefs, search]);
+
   const tasks = useMemo(() => {
-    const explicit = refs.length > 0 ? (byIdQuery.data ?? []) : [];
-    return filterTasksBySearch(mergeTasksById(query.data ?? [], explicit), search);
-  }, [query.data, byIdQuery.data, refs, search]);
+    if (hasExplicitRefs) {
+      return allRefTasks.filter((t) => matchesTaskStatus(t, serverFilters.status));
+    }
+    return filterTasksBySearch(mergeTasksById(query.data ?? [], []), search);
+  }, [allRefTasks, hasExplicitRefs, query.data, search, serverFilters.status]);
 
   return {
     tasks,
+    allRefTasks,
+    hasExplicitRefs,
     isLoading: tasks.length === 0 && (query.isFetching || byIdQuery.isFetching),
     isFetching: query.isFetching || byIdQuery.isFetching,
     isError: tasks.length === 0 && (query.isError || byIdQuery.isError),

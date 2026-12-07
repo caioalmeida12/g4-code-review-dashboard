@@ -5,7 +5,30 @@ import {
   PROOF_TOGGLE_NOT_FOUND_LABEL,
   proofToggleFromFlags,
   requireProofAttested,
+  isProofAttestedCommentText,
+  hasProofAttestedComment,
 } from '../proofAttestation';
+
+describe('isProofAttestedCommentText / hasProofAttestedComment', () => {
+  it('detecta comentário de atestado de prova (variantes de traço e markdown)', () => {
+    expect(isProofAttestedCommentText('CR — Prova de comportamento atestada.')).toBe(true);
+    expect(isProofAttestedCommentText('**CR — Prova de comportamento atestada.**')).toBe(true);
+    expect(isProofAttestedCommentText('CR - Prova de comportamento atestada')).toBe(true);
+    expect(isProofAttestedCommentText('Prova: antes e depois no print')).toBe(false);
+    expect(isProofAttestedCommentText(null)).toBe(false);
+  });
+
+  it('hasProofAttestedComment em lista de comentários', () => {
+    expect(
+      hasProofAttestedComment([
+        { text: 'Print do fluxo' },
+        { comment_text: 'CR — Prova de comportamento atestada.' },
+      ]),
+    ).toBe(true);
+    expect(hasProofAttestedComment([{ text: 'Só prova visual' }])).toBe(false);
+    expect(hasProofAttestedComment(null)).toBe(false);
+  });
+});
 
 describe('requireProofAttested', () => {
   it('bloqueia quando não atestado', () => {

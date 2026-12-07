@@ -2,7 +2,9 @@ import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
 import { PipelineViewer } from '../PipelineViewer';
+import { server } from '../../../api/mocks/server';
 
 const createTestWrapper = () => {
   const queryClient = new QueryClient({
@@ -87,5 +89,33 @@ describe('PipelineViewer Component', () => {
         screen.getByText(/Tarefa enviada para Correção no ClickUp com mensagem "Corrigir pipeline front-end"/i)
       ).toBeInTheDocument();
     });
+  });
+
+  it('marca pnpm-audit e clickup-on-pipeline-fail como aviso e não devolve a tarefa', async () => {
+    server.use(
+      http.get('*/api/gitlab/mrs/:mrIid/pipeline', () =>
+        HttpResponse.json({
+          id: 77,
+          status: 'failed',
+          web_url: 'https://gitlab.example/p/77',
+          ref: 'fix/aviso',
+          sha: 'abc12345',
+          jobs: [
+            { id: 1, name: 'unit-tests', stage: 'test', status: 'success' },
+            { id: 2, name: 'pnpm-audit', stage: 'audit', status: 'failed' },
+            { id: 3, name: 'clickup-on-pipeline-fail', stage: 'notify', status: 'failed' },
+          ],
+        }),
+      ),
+    );
+    const Wrapper = createTestWrapper();
+    render(<PipelineViewer mrIid={101} taskId="task-1" />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-global-status')).toHaveTextContent('Aviso');
+    });
+    expect(screen.getByTestId('pipeline-warning-banner')).toHaveTextContent('pnpm-audit');
+    expect(screen.getByTestId('pipeline-warning-banner')).toHaveTextContent('clickup-on-pipeline-fail');
+    expect(screen.queryByTestId('pipeline-return-to-correction-btn')).not.toBeInTheDocument();
   });
 });

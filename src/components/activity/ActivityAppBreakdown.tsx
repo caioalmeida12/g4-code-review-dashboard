@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { CrActionAppTouch, CrActionEntry } from '../../types/crAction';
 import { isMonorepoProjectPath } from '../../utils/monorepoAppStats';
+import { Button } from '../ui/button';
 
 interface ActivityAppBreakdownProps {
   entry: Pick<CrActionEntry, 'mrIid' | 'projectPath' | 'appsTouched' | 'changeSize'>;
@@ -16,9 +17,12 @@ function percent(part: number, total: number): string {
 function AppStatsTable({ apps }: { apps: CrActionAppTouch[] }) {
   const totalLines = apps.reduce((sum, row) => sum + row.additions + row.deletions, 0);
   return (
-    <table className="mt-2 w-full text-left text-[11px] text-slate-300" data-testid="app-breakdown-table">
+    <table
+      className="w-full text-left text-[11px] text-foreground"
+      data-testid="app-breakdown-table"
+    >
       <thead>
-        <tr className="text-slate-500">
+        <tr className="text-muted-foreground">
           <th className="py-1 pr-2 font-medium">App</th>
           <th className="py-1 pr-2 font-medium">Files</th>
           <th className="py-1 pr-2 font-medium">+</th>
@@ -28,11 +32,11 @@ function AppStatsTable({ apps }: { apps: CrActionAppTouch[] }) {
       </thead>
       <tbody>
         {apps.map((row) => (
-          <tr key={row.app} className="border-t border-slate-800/80">
-            <td className="py-1 pr-2 font-mono text-slate-200">{row.app}</td>
+          <tr key={row.app} className="border-t border-border">
+            <td className="py-1 pr-2 font-mono">{row.app}</td>
             <td className="py-1 pr-2">{row.files}</td>
-            <td className="py-1 pr-2 text-emerald-400">+{row.additions}</td>
-            <td className="py-1 pr-2 text-rose-400">−{row.deletions}</td>
+            <td className="py-1 pr-2 text-emerald-600 dark:text-emerald-400">+{row.additions}</td>
+            <td className="py-1 pr-2 text-destructive">−{row.deletions}</td>
             <td className="py-1">{percent(row.additions + row.deletions, totalLines)}</td>
           </tr>
         ))}
@@ -89,30 +93,29 @@ export const ActivityAppBreakdown: React.FC<ActivityAppBreakdownProps> = ({
     setError(null);
     try {
       setApps(await fetchAppStats(entry.mrIid, entry.projectPath));
-    } catch (err: any) {
-      setError(err?.message || 'Erro ao carregar');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Erro ao carregar';
+      setError(message);
     } finally {
       setLoading(false);
     }
   };
 
-  if (apps && apps.length > 0) {
-    return <AppStatsTable apps={apps} />;
-  }
-
-  if (!canFetch) return null;
+  if (!canFetch && !(apps && apps.length > 0)) return null;
 
   return (
-    <div className="mt-2" data-testid="app-breakdown-lazy">
-      {error ? <p className="text-[11px] text-rose-400">{error}</p> : null}
-      <button
-        type="button"
-        onClick={load}
-        disabled={loading}
-        className="text-[11px] text-sky-300 hover:text-sky-200 disabled:opacity-50"
-      >
-        {loading ? 'Carregando breakdown…' : 'Ver breakdown por app'}
-      </button>
+    <div className="pt-1" data-testid="app-breakdown-wrapper">
+      <p className="text-[11px] text-muted-foreground mb-1.5">Apps tocados</p>
+      {apps && apps.length > 0 ? (
+        <AppStatsTable apps={apps} />
+      ) : (
+        <div data-testid="app-breakdown-lazy">
+          {error ? <p className="text-[11px] text-destructive mb-2">{error}</p> : null}
+          <Button type="button" variant="ghost" size="xs" onClick={load} disabled={loading}>
+            {loading ? 'Carregando breakdown…' : 'Ver breakdown por app'}
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

@@ -15,7 +15,10 @@ import {
   getDiffLineChangeSize,
   getDiffStats,
   buildGitlabProjectMrApiPath,
+  clickUpCommentsResponseHasProofAttestation,
+  extractClickUpCommentTexts,
 } from '../crDevServerPlugin';
+import { isProofAttestedCommentText } from '../../utils/proofAttestation';
 
 describe('crDevServerPlugin - MR and Comment Detection', () => {
   describe('isFrontendRepo', () => {
@@ -517,6 +520,40 @@ describe('crDevServerPlugin - MR and Comment Detection', () => {
           projectPath: 'desenvolvimento/flex-platform',
         }).squash,
       ).toBe(false);
+    });
+  });
+
+  describe('deduplicação comentário prova atestada (ClickUp)', () => {
+    it('detecta atestado em comment_text, text ou ops ricos', () => {
+      expect(
+        clickUpCommentsResponseHasProofAttestation({
+          comments: [{ comment_text: 'CR — Prova de comportamento atestada.' }],
+        }),
+      ).toBe(true);
+      expect(
+        clickUpCommentsResponseHasProofAttestation({
+          comments: [{ text: '**CR — Prova de comportamento atestada.**' }],
+        }),
+      ).toBe(true);
+      expect(
+        clickUpCommentsResponseHasProofAttestation({
+          comments: [{ comment: [{ text: 'CR - Prova de comportamento atestada' }] }],
+        }),
+      ).toBe(true);
+      expect(
+        clickUpCommentsResponseHasProofAttestation({
+          comments: [{ comment_text: 'Só print da prova visual' }],
+        }),
+      ).toBe(false);
+    });
+
+    it('alinha detector do POST com isProofAttestedCommentText', () => {
+      const audit = 'CR — Prova de comportamento atestada.';
+      expect(isProofAttestedCommentText(audit)).toBe(true);
+      expect(
+        clickUpCommentsResponseHasProofAttestation({ comments: [{ comment_text: audit }] }),
+      ).toBe(true);
+      expect(extractClickUpCommentTexts({ comments: [{ comment_text: audit }] })).toContain(audit);
     });
   });
 

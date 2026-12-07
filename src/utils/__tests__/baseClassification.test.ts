@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   parseHomologVersion,
   classifyExpectedTarget,
@@ -8,7 +8,10 @@ import {
   isRevertMr,
   describeBaseMismatch,
   listWrongBaseBranches,
+  setActiveBranchMapRules,
+  resetActiveBranchMapRules,
 } from '../baseClassification';
+import type { BranchMapRule } from '../../types/branchMap';
 
 describe('parseHomologVersion', () => {
   it('extrai VER do título Homologação em Massa', () => {
@@ -270,5 +273,64 @@ describe('listWrongBaseBranches', () => {
       },
     ]);
     expect(listed.map((w) => w.mrIid)).toEqual([21]);
+  });
+});
+
+describe('mapa de branches ativo', () => {
+  afterEach(() => {
+    resetActiveBranchMapRules();
+  });
+
+  const customRules: BranchMapRule[] = [
+    {
+      id: 'ant-26-5',
+      label: '[Antecipar 26.5]',
+      matchType: 'prefix',
+      pattern: '[Antecipar 26.5]',
+      branches: ['maio-26'],
+      mismatchKind: 'antecipar_wrong_base',
+    },
+    {
+      id: 'fallback',
+      label: 'Sprint',
+      matchType: 'fallback',
+      pattern: '',
+      branches: ['release'],
+      mismatchKind: 'feature_wrong_base',
+    },
+  ];
+
+  it('setActiveBranchMapRules altera allowedTargets e classifyBaseMismatch', () => {
+    setActiveBranchMapRules(customRules);
+    expect(allowedTargets('[Antecipar 26.5] x')).toEqual(['maio-26']);
+    expect(classifyBaseMismatch('[Antecipar 26.5] x', 'maio-26')).toBeNull();
+    expect(classifyBaseMismatch('[Antecipar 26.5] x', 'develop')).toBe('antecipar_wrong_base');
+    expect(allowedTargets('feat: livre')).toEqual(['release']);
+    expect(classifyBaseMismatch('feat: livre', 'pre-release')).toBe('feature_on_pre_release');
+    expect(classifyBaseMismatch('feat: livre', 'develop')).toBe('feature_wrong_base');
+  });
+
+  it('regex inválida não quebra a classificação', () => {
+    setActiveBranchMapRules([
+      {
+        id: 'bad',
+        label: 'ruim',
+        matchType: 'regex',
+        pattern: '(',
+        branches: ['release'],
+        mismatchKind: 'feature_wrong_base',
+      },
+      customRules[1]!,
+    ]);
+    expect(() => allowedTargets('feat: livre')).not.toThrow();
+    expect(allowedTargets('feat: livre')).toEqual(['release']);
+  });
+
+  it('resetActiveBranchMapRules restaura o mapa vigente', () => {
+    setActiveBranchMapRules(customRules);
+    resetActiveBranchMapRules();
+    expect(allowedTargets('[Antecipar 26.7] x')).toEqual(['julho-26', 'release']);
+    expect(allowedTargets('[Antecipar 26.5] x')).toBeNull();
+    expect(classifyBaseMismatch('[Antecipar 26.5] x', 'master')).toBeNull();
   });
 });

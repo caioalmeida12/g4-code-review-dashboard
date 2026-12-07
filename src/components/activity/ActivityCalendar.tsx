@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { Card } from '../ui/card';
 import type { CrActionEntry } from '../../types/crAction';
 import {
   buildActivityCalendar,
@@ -15,7 +16,7 @@ interface ActivityCalendarProps {
 
 const WEEKDAY_LABELS = ['', 'Seg', '', 'Qua', '', 'Sex', ''];
 const LEVEL_CLASS: Record<0 | 1 | 2 | 3 | 4, string> = {
-  0: 'bg-slate-900 border-slate-800',
+  0: 'bg-muted border',
   1: 'bg-emerald-900/80 border-emerald-800/60',
   2: 'bg-emerald-700/80 border-emerald-600/50',
   3: 'bg-emerald-500/80 border-emerald-400/40',
@@ -74,21 +75,18 @@ export const ActivityCalendar: React.FC<ActivityCalendarProps> = ({
   }, [model.weeks]);
 
   return (
-    <section
-      className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"
-      data-testid="activity-calendar"
-    >
+    <Card className="p-4" data-testid="activity-calendar">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-slate-200">Calendário de atividades</h3>
-          <p className="text-xs text-slate-500">
+          <h3 className="text-sm font-semibold text-foreground">Calendário de atividades</h3>
+          <p className="text-xs text-muted-foreground">
             {model.total} ações em {model.activeDays} dias · {model.from} → {model.to}
           </p>
         </div>
         {selectedDate ? (
           <button
             type="button"
-            className="text-xs font-medium text-blue-300 hover:text-blue-200"
+            className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:text-blue-300"
             onClick={() => onSelectDate?.(null)}
             data-testid="calendar-clear-day"
           >
@@ -103,7 +101,7 @@ export const ActivityCalendar: React.FC<ActivityCalendarProps> = ({
             {monthLabels.map((item) => (
               <span
                 key={`${item.label}-${item.weekIndex}`}
-                className="absolute top-0 text-[10px] text-slate-500"
+                className="absolute top-0 text-[10px] text-muted-foreground"
                 style={{ left: `${item.weekIndex * 14}px` }}
               >
                 {item.label}
@@ -116,7 +114,7 @@ export const ActivityCalendar: React.FC<ActivityCalendarProps> = ({
               {WEEKDAY_LABELS.map((label, index) => (
                 <div
                   key={`wd-${index}`}
-                  className="flex h-2.5 items-center text-[9px] leading-none text-slate-500"
+                  className="flex h-2.5 items-center text-[9px] leading-none text-muted-foreground"
                 >
                   {label}
                 </div>
@@ -149,7 +147,7 @@ export const ActivityCalendar: React.FC<ActivityCalendarProps> = ({
                             : clickable
                               ? 'hover:scale-125 hover:ring-1 hover:ring-emerald-300/50'
                               : ''
-                        } ${selected ? 'ring-2 ring-blue-400 ring-offset-1 ring-offset-slate-950' : ''}`}
+                        } ${selected ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''}`}
                       />
                     );
                   })}
@@ -158,7 +156,7 @@ export const ActivityCalendar: React.FC<ActivityCalendarProps> = ({
             </div>
           </div>
 
-          <div className="mt-2 flex items-center justify-end gap-1.5 text-[10px] text-slate-500">
+          <div className="mt-2 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground">
             <span>Menos</span>
             {([0, 1, 2, 3, 4] as const).map((level) => (
               <span
@@ -170,6 +168,6 @@ export const ActivityCalendar: React.FC<ActivityCalendarProps> = ({
           </div>
         </div>
       </div>
-    </section>
+    </Card>
   );
 };

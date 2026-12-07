@@ -3,7 +3,20 @@ import { useTaskMRs } from '../../hooks/entities/useMRs';
 import { useReturnToCorrectionForConflict } from '../../hooks/entities/useCRActions';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
 import { getMRProjectName, isFrontendMR } from '../../utils/mrUtils';
-import { GitPullRequest, GitBranch, CheckCircle2, Clock, XCircle, ExternalLink, FileCode, AlertTriangle, RotateCcw } from 'lucide-react';
+import {
+  GitPullRequest,
+  GitBranch,
+  Clock,
+  ExternalLink,
+  FileCode,
+  AlertTriangle,
+  RotateCcw,
+  User,
+} from 'lucide-react';
+import { Badge } from '../ui/badge';
+import { Button } from '../ui/button';
+import { cn } from '../../lib/utils';
+import { classifyPipelineHealth, isNonBlockingPipelineJob } from '../../utils/pipelineJobPolicy';
 
 interface MRListProps {
   taskId: string;
@@ -16,8 +29,8 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
 
   if (isLoading) {
     return (
-      <div className="p-4 text-xs text-slate-400 flex items-center gap-2">
-        <Clock className="w-4 h-4 animate-spin text-blue-400" />
+      <div className="p-4 text-xs text-muted-foreground flex items-center gap-2">
+        <Clock className="w-4 h-4 animate-spin" />
         <span>Buscando Merge Requests...</span>
       </div>
     );
@@ -25,58 +38,61 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
 
   if (isError) {
     return (
-      <div className="p-4 text-xs text-rose-400">
-        Erro ao carregar Merge Requests do GitLab.
-      </div>
+      <div className="p-4 text-xs text-destructive">Erro ao carregar Merge Requests do GitLab.</div>
     );
   }
 
   if (mrs.length === 0) {
     return (
-      <div className="p-4 text-xs text-slate-500 italic">
+      <div className="p-4 text-xs text-muted-foreground italic">
         Nenhum Merge Request vinculado a esta tarefa.
       </div>
     );
   }
 
   return (
-    <div className="space-y-3" data-testid="mr-list">
+    <div className="space-y-2" data-testid="mr-list">
       {mrs.map((mr) => {
         const currentIid = mr.iid ?? mr.id;
         const currentIidStr = String(currentIid);
         const isSelected = Boolean(mrId) && mrId !== 'undefined' && mrId === currentIidStr;
         const projectName = getMRProjectName(mr);
         const isFrontend = isFrontendMR(mr);
-        const hasConflict = Boolean(mr.has_conflicts) || mr.merge_status === 'cannot_be_merged' || mr.detailed_merge_status === 'conflict';
+        const hasConflict =
+          Boolean(mr.has_conflicts) ||
+          mr.merge_status === 'cannot_be_merged' ||
+          mr.detailed_merge_status === 'conflict';
+        const authorLabel = mr.author?.name || mr.author?.username;
 
         return (
           <div
             key={mr.id}
             onClick={() => setMrId(currentIidStr)}
-            className={`p-3 rounded-lg border cursor-pointer transition-all ${
-              isSelected
-                ? isFrontend
-                  ? 'bg-blue-950/60 border-blue-500 shadow-md shadow-blue-500/20 ring-1 ring-blue-500/50'
-                  : 'bg-purple-950/70 border-purple-500 shadow-md shadow-purple-500/25 ring-1 ring-purple-500/50'
-                : hasConflict
-                ? 'bg-rose-950/20 border-rose-900/60 hover:border-rose-700 hover:bg-rose-950/40 shadow-sm'
-                : isFrontend
-                ? 'bg-slate-900 border-slate-800 hover:border-slate-700 hover:bg-slate-800/60'
-                : 'bg-purple-950/30 border-purple-800/60 hover:border-purple-600/80 hover:bg-purple-950/50 shadow-sm'
-            }`}
+            className={cn(
+              'p-3.5 rounded-lg border bg-card cursor-pointer transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99]',
+              isSelected ? 'ring-1 ring-border bg-accent/40' : 'hover:bg-accent/30',
+              hasConflict && !isSelected && 'border-status-fix/40',
+            )}
             data-testid={`mr-item-${currentIid}`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <GitPullRequest
-                  className={`w-4 h-4 shrink-0 ${hasConflict ? 'text-rose-400' : isFrontend ? 'text-blue-400' : 'text-purple-400'}`}
+                  className={cn(
+                    'w-4 h-4 shrink-0',
+                    hasConflict ? 'text-destructive' : 'text-muted-foreground',
+                  )}
                 />
-                <span className="font-semibold text-xs text-slate-100">{mr.title}</span>
+                <span className="font-medium text-[13px] leading-snug text-foreground line-clamp-2">
+                  {mr.title}
+                </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {hasConflict && (
-                  <button
+                  <Button
                     type="button"
+                    variant="destructive"
+                    size="xs"
                     onClick={(e) => {
                       e.stopPropagation();
                       returnToCorrectionMutation.mutate({
@@ -87,42 +103,32 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
                       });
                     }}
                     disabled={returnToCorrectionMutation.isPending}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-600 text-white transition-colors shadow-sm disabled:opacity-50"
                     title="Retornar para correção enviando mensagem explicativa de conflito"
                     data-testid={`mr-return-conflict-btn-${currentIid}`}
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>{returnToCorrectionMutation.isPending ? 'Enviando...' : 'Retornar (Conflito)'}</span>
-                  </button>
+                    {returnToCorrectionMutation.isPending ? 'Enviando...' : 'Retornar (Conflito)'}
+                  </Button>
                 )}
-                <button
+                <Button
                   type="button"
+                  variant={isSelected ? 'secondary' : 'default'}
+                  size="xs"
                   onClick={(e) => {
                     e.stopPropagation();
                     setMrId(currentIidStr);
                   }}
-                  className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded transition-colors ${
-                    isSelected
-                      ? isFrontend
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-purple-600 text-white'
-                      : isFrontend
-                      ? 'bg-slate-800 text-blue-400 hover:bg-slate-700 hover:text-blue-300'
-                      : 'bg-purple-950/80 text-purple-300 border border-purple-800/60 hover:bg-purple-900 hover:text-white'
-                  }`}
                   data-testid={`view-diff-btn-${currentIid}`}
                 >
                   <FileCode className="w-3 h-3" />
-                  <span>{isSelected ? 'Exibindo Diff' : 'Ver Diffs'}</span>
-                </button>
+                  {isSelected ? 'Exibindo Diff' : 'Ver Diffs'}
+                </Button>
                 <a
                   href={mr.web_url}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className={`transition-colors p-1 ${
-                    isFrontend ? 'text-slate-400 hover:text-blue-400' : 'text-purple-400/80 hover:text-purple-300'
-                  }`}
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
                   title="Abrir no GitLab (guia externa)"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -130,65 +136,59 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
               </div>
             </div>
 
-            <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-slate-400">
-              {/* Conflict Badge */}
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
               {hasConflict && (
-                <span
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-950/90 text-rose-300 border border-rose-700/80 uppercase tracking-wider animate-pulse"
+                <Badge
+                  variant="destructive"
+                  className="text-[10px]"
                   data-testid={`mr-conflict-badge-${currentIid}`}
-                  title="O Merge Request possui conflitos de merge com a branch de destino"
                 >
-                  <AlertTriangle className="w-3 h-3 text-rose-400" /> Conflito de Merge
-                </span>
+                  <AlertTriangle className="w-3 h-3" />
+                  Conflito de Merge
+                </Badge>
               )}
 
-              {/* Repo / Project Badge */}
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-mono font-medium border ${
-                  isFrontend
-                    ? 'bg-blue-950 text-blue-300 border-blue-800/60'
-                    : 'bg-purple-950 text-purple-300 border-purple-700/60'
-                }`}
+              <Badge
+                variant="outline"
+                className="text-[10px] font-mono"
                 data-testid={`mr-project-badge-${currentIid}`}
                 title={`Projeto: ${projectName}`}
               >
                 Projeto: {projectName}
-              </span>
+              </Badge>
 
-              {/* Type Badge (Front-End / Back-End) */}
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border uppercase tracking-wider ${
-                  isFrontend
-                    ? 'bg-blue-950/90 text-blue-300 border-blue-800/80'
-                    : 'bg-purple-950/90 text-purple-300 border-purple-700/80'
-                }`}
-                data-testid={`mr-type-badge-${currentIid}`}
-              >
+              <Badge variant="secondary" className="text-[10px] font-mono" data-testid={`mr-type-badge-${currentIid}`}>
                 {isFrontend ? 'Front-End' : 'Back-End'}
-              </span>
+              </Badge>
+
+              {authorLabel && (
+                <span className="inline-flex items-center gap-1">
+                  <User className="w-3 h-3" />
+                  {authorLabel}
+                </span>
+              )}
 
               <div className="flex items-center gap-1">
-                <GitBranch className="w-3 h-3 text-slate-500" />
-                <span className="font-mono text-slate-300">{mr.source_branch}</span>
+                <GitBranch className="w-3 h-3" />
+                <span className="font-mono text-foreground">{mr.source_branch}</span>
                 <span>→</span>
-                <span className="font-mono text-slate-400">{mr.target_branch}</span>
+                <span className="font-mono">{mr.target_branch}</span>
               </div>
 
               {mr.diff_stats && (
                 <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                  <span className="text-emerald-400">+{mr.diff_stats.additions}</span>
-                  <span className="text-rose-400">-{mr.diff_stats.deletions}</span>
-                  <span className="text-slate-500">({mr.diff_stats.files_changed} arquivos)</span>
+                  <span className="text-status-approved">
+                    +{mr.diff_stats.additions}
+                  </span>
+                  <span className="text-destructive">-{mr.diff_stats.deletions}</span>
+                  <span>({mr.diff_stats.files_changed} arquivos)</span>
                 </div>
               )}
 
               {mr.pipeline && (
-                <div
-                  className={`flex items-center gap-1.5 cursor-pointer px-2 py-0.5 rounded border transition-colors ${
-                    isFrontend
-                      ? 'bg-slate-950/40 border-slate-800 hover:border-slate-700'
-                      : 'bg-purple-950/40 border-purple-900/60 hover:border-purple-700/80'
-                  }`}
+                <button
+                  type="button"
+                  className="flex items-center gap-1.5 cursor-pointer px-2 py-0.5 rounded-md border-border bg-muted/30 hover:bg-muted/50 transition-colors"
                   onClick={(e) => {
                     e.stopPropagation();
                     setMrId(currentIidStr);
@@ -197,41 +197,54 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
                   data-testid={`mr-pipeline-status-${currentIid}`}
                 >
                   {mr.pipeline.status === 'success' && (
-                    <span className="flex items-center gap-1 text-emerald-400 font-medium text-[11px]">
-                      <CheckCircle2 className="w-3 h-3" /> Pipeline OK
+                    <span className="flex items-center gap-1.5 text-status-approved font-medium text-[11px]">
+                      <span className="size-1.5 rounded-full bg-status-approved" />
+                      Pipeline OK
                     </span>
                   )}
                   {mr.pipeline.status === 'running' && (
-                    <span className="flex items-center gap-1 text-amber-400 font-medium text-[11px]">
-                      <Clock className="w-3 h-3 animate-spin" /> Em execução
+                    <span className="flex items-center gap-1.5 text-status-progress font-medium text-[11px]">
+                      <span className="size-1.5 rounded-full bg-status-progress" />
+                      Em execução
                     </span>
                   )}
-                  {mr.pipeline.status === 'failed' && (
-                    <span className="flex items-center gap-1 text-rose-400 font-medium text-[11px]">
-                      <XCircle className="w-3 h-3" /> Pipeline falhou
+                  {mr.pipeline.status === 'failed' &&
+                    classifyPipelineHealth(mr.pipeline.status, mr.pipeline.jobs) === 'warning' && (
+                    <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium text-[11px]">
+                      <span className="size-1.5 rounded-full bg-amber-500" />
+                      Aviso
+                    </span>
+                  )}
+                  {mr.pipeline.status === 'failed' &&
+                    classifyPipelineHealth(mr.pipeline.status, mr.pipeline.jobs) !== 'warning' && (
+                    <span className="flex items-center gap-1.5 text-status-fix font-medium text-[11px]">
+                      <span className="size-1.5 rounded-full bg-status-fix" />
+                      Pipeline falhou
                     </span>
                   )}
 
                   {mr.pipeline.jobs && mr.pipeline.jobs.length > 0 && (
-                    <div className="flex items-center gap-1 ml-1 border-l border-slate-800 pl-1.5">
+                    <div className="flex items-center gap-1 ml-1 border-l border-border pl-1.5">
                       {mr.pipeline.jobs.slice(0, 4).map((j) => (
                         <span
                           key={j.id}
-                          className={`w-2 h-2 rounded-full ${
-                            j.status === 'success'
-                              ? 'bg-emerald-400'
-                              : j.status === 'failed'
-                              ? 'bg-rose-400'
-                              : j.status === 'running'
-                              ? 'bg-amber-400 animate-ping'
-                              : 'bg-slate-600'
-                          }`}
+                          className={cn(
+                            'w-2 h-2 rounded-full',
+                            j.status === 'success' && 'bg-status-approved',
+                            j.status === 'failed' && isNonBlockingPipelineJob(j.name) && 'bg-amber-500',
+                            j.status === 'failed' && !isNonBlockingPipelineJob(j.name) && 'bg-status-fix',
+                            j.status === 'running' && 'bg-status-progress animate-pulse',
+                            j.status !== 'success' &&
+                              j.status !== 'failed' &&
+                              j.status !== 'running' &&
+                              'bg-muted-foreground/50',
+                          )}
                           title={`${j.stage}: ${j.name} (${j.status})`}
                         />
                       ))}
                     </div>
                   )}
-                </div>
+                </button>
               )}
             </div>
           </div>
@@ -240,4 +253,3 @@ export const MRList: React.FC<MRListProps> = ({ taskId }) => {
     </div>
   );
 };
-

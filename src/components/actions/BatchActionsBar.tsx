@@ -53,18 +53,18 @@ export const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
 
   return (
     <div
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/90 border border-slate-700/80 shadow-2xl rounded-full px-5 py-2.5 backdrop-blur-md flex items-center gap-4 text-xs animate-in slide-in-from-bottom duration-300"
+      className="cr-floating-bar fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-card/90 border shadow-2xl rounded-full px-5 py-2.5 backdrop-blur-md flex items-center gap-4 text-xs"
       data-testid="batch-actions-bar"
     >
-      <div className="flex items-center gap-2 font-medium text-slate-200">
-        <Layers className="w-4 h-4 text-blue-400" />
+      <div className="flex items-center gap-2 font-medium text-foreground">
+        <Layers className="w-4 h-4 text-primary" />
         <span>
-          <strong className="text-white font-semibold">{selectedTaskIds.length}</strong>{' '}
+          <strong className="text-foreground font-semibold">{selectedTaskIds.length}</strong>{' '}
           {selectedTaskIds.length === 1 ? 'tarefa selecionada' : 'tarefas selecionadas'}
         </span>
       </div>
 
-      <div className="h-4 w-px bg-slate-700" />
+      <div className="h-4 w-px bg-accent" />
 
       <div className="flex items-center gap-2">
         <button
@@ -93,7 +93,7 @@ export const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
           onClick={handleBatchApproveWithoutAdvancing}
           disabled={isProcessing}
           data-testid="batch-approve-without-advancing-btn"
-          className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-600/40 font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 rounded-full bg-muted hover:bg-accent text-emerald-300 border-emerald-600/40 font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
           title={
             isProcessing
               ? 'Processando lote…'
@@ -114,7 +114,7 @@ export const BatchActionsBar: React.FC<BatchActionsBarProps> = ({
           type="button"
           onClick={onClearSelection}
           disabled={isProcessing}
-          className="p-1.5 rounded-full text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
+          className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           title="Limpar seleção"
         >
           <X className="w-4 h-4" />

@@ -81,27 +81,27 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+      className="cr-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
       data-testid="devolver-modal"
     >
-      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md shadow-2xl overflow-hidden">
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+      <div className="cr-modal-panel bg-card border rounded-xl w-full max-w-md shadow-2xl overflow-hidden text-foreground">
+        <div className="p-4 border-b flex items-center justify-between">
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <RotateCcw className="w-4 h-4 text-amber-400" />
             Devolver pedindo correção
             {taskCustomId ? ` — ${taskCustomId}` : ''}
           </h2>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-white">
+          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-4 space-y-4">
-          <label className="block text-xs text-slate-400 font-medium">
+          <label className="block text-xs text-muted-foreground font-medium">
             Motivo
             <select
               data-testid="devolver-reason-select"
-              className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-sm text-slate-100"
+              className="mt-1 w-full bg-background border rounded-md px-2 py-1.5 text-sm text-foreground"
               value={reasonId}
               onChange={(e) => setReasonId(e.target.value as ReturnReasonId)}
             >
@@ -114,11 +114,11 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
           </label>
 
           {reasonId === 'other' && (
-            <label className="block text-xs text-slate-400 font-medium">
+            <label className="block text-xs text-muted-foreground font-medium">
               Detalhe
               <input
                 data-testid="devolver-other-text"
-                className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-sm text-slate-100"
+                className="mt-1 w-full bg-background border rounded-md px-2 py-1.5 text-sm text-foreground"
                 value={otherText}
                 onChange={(e) => setOtherText(e.target.value)}
                 placeholder="Texto curto"
@@ -128,7 +128,7 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
 
           {showBaseContext && (
             <div
-              className="rounded-lg border border-amber-800/50 bg-amber-950/20 p-3"
+              className="rounded-lg border-amber-600/40 bg-amber-500/10 p-3 dark:border-amber-800/50 dark:bg-amber-950/20"
               data-testid="devolver-base-context"
             >
               {!taskName ? (
@@ -153,11 +153,11 @@ export const DevolverModal: React.FC<DevolverModalProps> = ({
           )}
         </div>
 
-        <div className="p-4 border-t border-slate-800 flex justify-end gap-2">
+        <div className="p-4 border-t flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded bg-slate-800 text-slate-300 hover:bg-slate-700"
+            className="px-3 py-1.5 text-xs rounded bg-muted text-foreground hover:bg-accent"
           >
             Cancelar
           </button>

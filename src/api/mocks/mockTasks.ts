@@ -31,6 +31,7 @@ export const mockClickUpTasks: ClickUpTask[] = [
     ],
     url: 'https://app.clickup.com/t/task-1',
     mr_urls: ['https://gitlab.g4.com/front/flex-case/-/merge_requests/101'],
+    mr_authors: ['Maria Dev', 'João FE'],
     change_size: 2,
     files_changed: 1,
   },

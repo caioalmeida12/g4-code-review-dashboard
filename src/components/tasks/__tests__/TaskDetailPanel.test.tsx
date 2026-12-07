@@ -104,7 +104,8 @@ describe('TaskDetailPanel Component (Slice 2)', () => {
     });
 
     expect(screen.getByTestId('checklist-primary-cta')).toBeDisabled();
-    expect(screen.getByTestId('checklist-primary-cta')).toHaveTextContent(/merge/i);
+    // MR do mock é flex-case, não flex-platform: modelo novo só aprova e o QA mergeia.
+    expect(screen.getByTestId('checklist-primary-cta')).toHaveTextContent(/aprovar e mover/i);
 
     const { fireEvent } = await import('@testing-library/react');
     fireEvent.click(screen.getByTestId('checklist-dock-toggle'));

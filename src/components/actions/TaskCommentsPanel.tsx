@@ -7,11 +7,12 @@ import {
   Download,
   ExternalLink,
   Loader2,
-  MessageSquare,
   RotateCcw,
   X,
   ZoomIn,
 } from 'lucide-react';
+import { Button } from '../ui/button';
+import { cn } from '../../lib/utils';
 import { useTaskComments } from '../../hooks/entities/useTasks';
 import {
   PROOF_NOT_FOUND_RETURN_BUTTON_LABEL,
@@ -46,6 +47,8 @@ interface TaskCommentsPanelProps {
   allowNotFound?: boolean;
   onReturnMissingProof?: () => void | Promise<void>;
   returnMissingProofPending?: boolean;
+  /** Classe extra na lista de comentários (ex.: max-h-[60vh] no dock). */
+  commentsListClassName?: string;
 }
 
 function formatCommentDate(raw: string | null): string | null {
@@ -59,16 +62,6 @@ function formatCommentDate(raw: string | null): string | null {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function toggleClass(active: boolean, kind: 'seen' | 'not_found'): string {
-  if (!active) {
-    return 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200 hover:border-slate-600';
-  }
-  if (kind === 'seen') {
-    return 'bg-emerald-700 text-white border-emerald-500 shadow-sm shadow-emerald-600/20';
-  }
-  return 'bg-amber-700 text-white border-amber-500 shadow-sm shadow-amber-600/20';
 }
 
 function toGalleryImage(img: {
@@ -98,7 +91,7 @@ function toGalleryImage(img: {
 export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
   taskId,
   taskUrl,
-  title = 'Prova na task (comentários ClickUp)',
+  title = 'Prova na task',
   className = '',
   proofValue,
   onProofValueChange,
@@ -107,6 +100,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
   allowNotFound = true,
   onReturnMissingProof,
   returnMissingProofPending = false,
+  commentsListClassName,
 }) => {
   const { comments, isLoading, isError } = useTaskComments(taskId, Boolean(taskId));
   const showToggle = typeof onProofValueChange === 'function';
@@ -214,72 +208,110 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
 
   return (
     <div
-      className={`rounded border border-slate-700 bg-slate-900/70 p-2 space-y-2 ${className}`}
+      className={cn('space-y-3', className)}
       data-testid="task-comments-panel"
       data-collapsed={decided && !forceExpanded ? 'true' : 'false'}
     >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1">
-          <MessageSquare className="w-3 h-3" />
-          {title}
-        </p>
-        {taskUrl && (
-          <a
-            href={taskUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300"
-            data-testid="task-comments-open-clickup"
-          >
-            <ExternalLink className="w-3 h-3" /> Abrir no ClickUp
-          </a>
-        )}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {showToggle && (
+            <div
+              className="inline-flex gap-1 flex-wrap"
+              role="group"
+              aria-label="Atestado de prova de comportamento"
+              title={proofToggleDisabled ? proofToggleDisabledTitle || undefined : undefined}
+              data-testid="proof-toggle"
+            >
+              <Button
+                type="button"
+                variant={value === 'seen' ? 'default' : 'outline'}
+                size="sm"
+                disabled={proofToggleDisabled}
+                title={proofToggleDisabled ? proofToggleDisabledTitle || undefined : undefined}
+                onClick={selectSeen}
+                data-testid="proof-toggle-seen"
+                aria-pressed={value === 'seen'}
+              >
+                {PROOF_TOGGLE_SEEN_LABEL}
+              </Button>
+              {allowNotFound && (
+                <Button
+                  type="button"
+                  variant={value === 'not_found' ? 'secondary' : 'outline'}
+                  size="sm"
+                  disabled={proofToggleDisabled}
+                  title={proofToggleDisabled ? proofToggleDisabledTitle || undefined : undefined}
+                  onClick={selectNotFound}
+                  data-testid="proof-toggle-not-found"
+                  aria-pressed={value === 'not_found'}
+                >
+                  {PROOF_TOGGLE_NOT_FOUND_LABEL}
+                </Button>
+              )}
+            </div>
+          )}
+          {taskUrl && (
+            <a
+              href={taskUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+              data-testid="task-comments-open-clickup"
+            >
+              ClickUp ↗
+            </a>
+          )}
+        </div>
       </div>
 
       {decided && !forceExpanded && (
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={() => setForceExpanded(true)}
-          className="w-full flex items-center justify-between gap-2 rounded border border-slate-700 bg-slate-950/60 px-2 py-1.5 text-left text-[11px] text-slate-300 hover:border-slate-500"
+          className="w-full justify-between h-auto py-2"
           data-testid="proof-comments-expand"
         >
-          <span className="inline-flex items-center gap-1.5">
-            <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+          <span className="inline-flex items-center gap-1.5 text-xs">
+            <ChevronRight className="w-3.5 h-3.5" />
             {summaryLabel}
           </span>
-          <span className="text-[10px] text-sky-400">Ver comentários</span>
-        </button>
+          <span className="text-[10px] text-primary">Ver comentários</span>
+        </Button>
       )}
 
       {decided && forceExpanded && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="xs"
           onClick={() => setForceExpanded(false)}
-          className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-slate-200"
           data-testid="proof-comments-collapse"
         >
           <ChevronDown className="w-3 h-3" />
           Ocultar comentários
-        </button>
+        </Button>
       )}
 
       {commentsExpanded && (
         <ul
-          className="max-h-52 overflow-y-auto space-y-2 text-[11px] text-slate-300"
+          className={cn('overflow-y-auto divide-y divide-border', commentsListClassName)}
           data-testid="task-comments-list"
         >
           {isLoading && (
-            <li className="flex items-center gap-1.5 text-slate-500">
+            <li className="flex items-center gap-1.5 text-muted-foreground">
               <Loader2 className="w-3 h-3 animate-spin" /> Carregando comentários…
             </li>
           )}
           {isError && !isLoading && (
-            <li className="text-rose-400/90" data-testid="task-comments-error">
-              Não foi possível carregar os comentários. Use Abrir no ClickUp.
+            <li className="text-destructive" data-testid="task-comments-error">
+              Não foi possível carregar os comentários. Abra a task no ClickUp.
             </li>
           )}
           {!isLoading && !isError && comments.length === 0 && (
-            <li className="text-amber-400/90" data-testid="task-comments-empty">
+            <li className="text-amber-600 dark:text-amber-400" data-testid="task-comments-empty">
               Nenhum comentário na task — se não houver prova aqui, use “Não encontrei”.
             </li>
           )}
@@ -289,32 +321,33 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
             return (
               <li
                 key={c.id}
-                className="rounded border border-slate-800/80 bg-slate-950/50 p-1.5 space-y-1.5"
+                className="py-3.5 space-y-1.5 first:pt-0"
                 data-testid={`task-comment-${c.id}`}
               >
-                <div className="text-[10px] text-slate-500 flex flex-wrap gap-x-2">
-                  {c.user && <span className="font-medium text-slate-400">{c.user}</span>}
-                  {when && <span>{when}</span>}
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  {c.user && (
+                    <span className="font-medium text-foreground text-xs">{c.user}</span>
+                  )}
+                  {when && <span className="text-muted-foreground text-[11px]">{when}</span>}
                 </div>
                 {c.text ? (
-                  <p className="whitespace-pre-wrap break-words text-slate-300">{c.text}</p>
+                  <p className="text-[13px] leading-relaxed text-foreground/90 whitespace-pre-wrap break-words">
+                    {c.text}
+                  </p>
                 ) : null}
                 {images.length > 0 && (
                   <div
-                    className="flex flex-col gap-2"
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-2"
                     data-testid={`task-comment-images-${c.id}`}
                   >
                     {images.map((img) => {
                       const item = toGalleryImage(img);
                       return (
-                        <div
-                          key={img.id}
-                          className="rounded border border-slate-700 overflow-hidden bg-slate-900"
-                        >
+                        <div key={img.id} className="min-w-0">
                           <button
                             type="button"
                             onClick={() => openAt(img.id)}
-                            className="group relative block w-full bg-slate-950 cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                            className="group relative block w-full cursor-zoom-in overflow-hidden rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             data-testid={`task-comment-image-btn-${img.id}`}
                             aria-label={`Ampliar imagem ${item.alt}`}
                           >
@@ -322,28 +355,26 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                               src={item.thumbSrc}
                               alt={item.alt}
                               loading="lazy"
-                              className="w-full max-h-40 object-contain"
+                              className="aspect-video h-40 w-full object-cover object-top rounded-md border bg-muted"
                               data-testid={`task-comment-image-${img.id}`}
                             />
-                            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/0 transition-colors group-hover:bg-slate-950/40">
-                              <span className="inline-flex items-center gap-1 rounded bg-slate-900/90 px-2 py-1 text-[10px] text-slate-200 opacity-0 group-hover:opacity-100 border border-slate-700">
-                                <ZoomIn className="w-3 h-3" /> Ampliar
-                              </span>
+                            <span className="pointer-events-none absolute right-1.5 top-1.5 inline-flex items-center justify-center rounded-md bg-background/85 p-1 text-foreground opacity-0 transition-opacity duration-150 ease group-hover:opacity-100">
+                              <ZoomIn className="w-3.5 h-3.5" />
                             </span>
                           </button>
                           {item.caption ? (
                             <p
-                              className="px-2 py-1.5 text-[11px] text-slate-300 whitespace-pre-wrap break-words border-t border-slate-800/80 bg-slate-950/40"
+                              className="mt-1 text-[11px] text-muted-foreground whitespace-pre-wrap break-words"
                               data-testid={`task-comment-image-caption-${img.id}`}
                             >
                               {item.caption}
                             </p>
                           ) : null}
-                          <div className="flex items-center gap-2 px-2 py-1.5 border-t border-slate-800 bg-slate-950/80">
+                          <div className="mt-1 flex items-center gap-2.5">
                             <button
                               type="button"
                               onClick={() => openAt(img.id)}
-                              className="inline-flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300"
+                              className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
                               data-testid={`task-comment-image-expand-${img.id}`}
                             >
                               <ZoomIn className="w-3 h-3" /> Tela cheia
@@ -352,14 +383,14 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                               href={img.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-slate-200"
+                              className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
                               data-testid={`task-comment-image-open-${img.id}`}
                             >
                               <ExternalLink className="w-3 h-3" /> Nova aba
                             </a>
                             <a
                               href={item.downloadHref}
-                              className="inline-flex items-center gap-1 text-[10px] text-emerald-400 hover:text-emerald-300"
+                              className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
                               data-testid={`task-comment-image-download-${img.id}`}
                             >
                               <Download className="w-3 h-3" /> Baixar
@@ -376,59 +407,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
         </ul>
       )}
 
-      {showToggle && (
-        <div
-          className="pt-2 border-t border-slate-800 space-y-2"
-          data-testid="proof-toggle"
-        >
-          {!decided && (
-            <p className="text-[10px] text-slate-500">Com base nos comentários acima:</p>
-          )}
-          <div
-            className="inline-flex rounded-md overflow-hidden border border-slate-700"
-            role="group"
-            aria-label="Atestado de prova de comportamento"
-            title={
-              proofToggleDisabled
-                ? proofToggleDisabledTitle || undefined
-                : undefined
-            }
-          >
-            <button
-              type="button"
-              disabled={proofToggleDisabled}
-              title={
-                proofToggleDisabled
-                  ? proofToggleDisabledTitle || undefined
-                  : undefined
-              }
-              onClick={selectSeen}
-              className={`px-3 py-1.5 text-xs font-semibold border-r border-slate-700 transition-colors disabled:opacity-40 ${toggleClass(value === 'seen', 'seen')}`}
-              data-testid="proof-toggle-seen"
-              aria-pressed={value === 'seen'}
-            >
-              {PROOF_TOGGLE_SEEN_LABEL}
-            </button>
-            {allowNotFound && (
-              <button
-                type="button"
-                disabled={proofToggleDisabled}
-                title={
-                  proofToggleDisabled
-                    ? proofToggleDisabledTitle || undefined
-                    : undefined
-                }
-                onClick={selectNotFound}
-                className={`px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${toggleClass(value === 'not_found', 'not_found')}`}
-                data-testid="proof-toggle-not-found"
-                aria-pressed={value === 'not_found'}
-              >
-                {PROOF_TOGGLE_NOT_FOUND_LABEL}
-              </button>
-            )}
-          </div>
-
-          {allowNotFound && value === 'not_found' && onReturnMissingProof && (
+      {showToggle && allowNotFound && value === 'not_found' && onReturnMissingProof && (
             <span
               className="inline-flex"
               title={
@@ -439,8 +418,10 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                     : undefined
               }
             >
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void onReturnMissingProof()}
                 disabled={returnMissingProofPending || proofToggleDisabled}
                 title={
@@ -450,7 +431,6 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                       ? proofToggleDisabledTitle || undefined
                       : undefined
                 }
-                className="inline-flex items-center gap-1.5 text-xs text-white bg-amber-600 hover:bg-amber-500 font-semibold px-3 py-1.5 rounded transition-colors disabled:opacity-50"
                 data-testid="proof-not-found-return-btn"
               >
                 {returnMissingProofPending ? (
@@ -459,16 +439,14 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                   <RotateCcw className="w-3.5 h-3.5" />
                 )}
                 {PROOF_NOT_FOUND_RETURN_BUTTON_LABEL}
-              </button>
+              </Button>
             </span>
-          )}
-        </div>
       )}
 
       {lightbox && lightboxIndex !== null &&
         createPortal(
           <div
-            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/90 p-4"
+            className="cr-backdrop fixed inset-0 z-[200] flex items-center justify-center bg-black/90 p-4"
             data-testid="proof-image-lightbox"
             role="dialog"
             aria-modal="true"
@@ -478,7 +456,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
             <button
               type="button"
               onClick={() => setLightboxIndex(null)}
-              className="absolute top-4 right-4 z-10 inline-flex items-center gap-1.5 rounded border border-slate-600 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
+              className="absolute top-4 right-4 z-10 inline-flex items-center gap-1.5 rounded-md border bg-card/90 px-2.5 py-1.5 text-xs text-foreground hover:bg-accent"
               data-testid="proof-image-lightbox-close"
             >
               <X className="w-4 h-4" />
@@ -490,7 +468,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                 <button
                   type="button"
                   onClick={goPrev}
-                  className="absolute left-3 top-1/2 z-10 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-600 bg-slate-900/90 text-slate-100 hover:bg-slate-800"
+                  className="absolute left-3 top-1/2 z-10 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border bg-card/90 text-foreground hover:bg-accent"
                   data-testid="proof-image-lightbox-prev"
                   aria-label="Imagem anterior"
                 >
@@ -499,7 +477,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                 <button
                   type="button"
                   onClick={goNext}
-                  className="absolute right-3 top-1/2 z-10 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-600 bg-slate-900/90 text-slate-100 hover:bg-slate-800"
+                  className="absolute right-3 top-1/2 z-10 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border bg-card/90 text-foreground hover:bg-accent"
                   data-testid="proof-image-lightbox-next"
                   aria-label="Próxima imagem"
                 >
@@ -514,7 +492,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
             >
               {lightbox.caption ? (
                 <p
-                  className="rounded border border-slate-700 bg-slate-950/90 px-3 py-2 text-sm text-slate-100 whitespace-pre-wrap break-words text-center shadow-lg"
+                  className="rounded-md border bg-card/90 px-3 py-2 text-sm text-foreground whitespace-pre-wrap break-words text-center shadow-lg"
                   data-testid="proof-image-lightbox-caption"
                 >
                   {lightbox.caption}
@@ -523,7 +501,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
               <div className="flex items-center gap-3">
                 {hasMultiple && (
                   <span
-                    className="rounded border border-slate-600 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-300 tabular-nums"
+                    className="rounded-md border bg-card/90 px-2.5 py-1.5 text-xs text-muted-foreground tabular-nums"
                     data-testid="proof-image-lightbox-counter"
                   >
                     {lightboxIndex + 1} / {gallery.length}
@@ -531,7 +509,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                 )}
                 <a
                   href={lightbox.downloadHref}
-                  className="inline-flex items-center gap-1 rounded border border-slate-600 bg-slate-900/90 px-2.5 py-1.5 text-xs text-emerald-300 hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-md border bg-card/90 px-2.5 py-1.5 text-xs text-emerald-600 dark:text-emerald-300 hover:bg-accent"
                   data-testid="proof-image-lightbox-download"
                 >
                   <Download className="w-3.5 h-3.5" /> Baixar
@@ -540,7 +518,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
                   href={lightbox.openHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded border border-slate-600 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-md border bg-card/90 px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent"
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> Nova aba
                 </a>
@@ -549,7 +527,7 @@ export const TaskCommentsPanel: React.FC<TaskCommentsPanelProps> = ({
             <img
               src={lightbox.fullSrc}
               alt={lightbox.alt}
-              className="max-h-[calc(100vh-8rem)] max-w-[calc(100vw-5rem)] object-contain rounded shadow-2xl"
+              className="cr-modal-panel max-h-[calc(100vh-8rem)] max-w-[calc(100vw-5rem)] object-contain rounded shadow-2xl"
               data-testid="proof-image-lightbox-img"
               onClick={(e) => e.stopPropagation()}
             />

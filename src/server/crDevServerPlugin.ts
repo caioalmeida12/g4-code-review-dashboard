@@ -10,6 +10,15 @@ import {
   type ClickUpAttachmentAuthz,
 } from '../utils/clickupComments.js';
 import { buildAppChangeStats } from '../utils/monorepoAppStats.js';
+import { allowedTargetsFromRules } from '../utils/branchMapMatch.js';
+import { classifyPipelineHealth, pipelineCountsAsSuccess } from '../utils/pipelineJobPolicy.js';
+import {
+  isBranchMapRule,
+  loadBranchMap,
+  resetBranchMap,
+  saveBranchMap,
+} from './branchMapStore.js';
+import { isProofAttestedCommentText } from '../utils/proofAttestation.js';
 
 /** Espelho de taskChangeSize — autocontido para o tsconfig nodenext do Vite. */
 export function getDiffLineChangeSize(stats: {
@@ -25,30 +34,10 @@ export function getDiffLineChangeSize(stats: {
 /** Helpers de merge (modelo novo) — autocontidos para o tsconfig nodenext do Vite. */
 
 const PROTECTED_BRANCHES = ['main', 'develop', 'pre-release', 'release', 'lts', 'legacy'];
-const HOMOLOG_MASSA_RE =
-  /\[Homologa[cç][aã]o em [Mm]assa(?:\s+\d+\.\d+(?:\.\d+)?)?\]/i;
-const HOMOLOG_PRODUCAO_RE =
-  /\[Homologa[cç][aã]o (?:em )?[Pp]rodu[cç][aã]o/i;
-const PRE_RELEASE_RE = /\[Pr[eé][-\s]?release\]/i;
-const DEVELOP_RE = /\[Develop\]/i;
-const ANTECIPAR_RE = /\[Antecipar\s+(\d+)\.(\d+)(?:\.(\d+))?\]/i;
 
-/** Espelho de baseClassification.allowedTargets — manter alinhado ao ADR 033. */
+/** Lê o mapa persistido. Sem arquivo, vale o default de 02/12/2026. */
 function allowedTargetsLocal(title: string): string[] | null {
-  if (HOMOLOG_MASSA_RE.test(title)) return ['pre-release'];
-  if (HOMOLOG_PRODUCAO_RE.test(title)) return ['pre-release'];
-  if (PRE_RELEASE_RE.test(title)) return ['pre-release'];
-  const ant = title.match(ANTECIPAR_RE);
-  if (ant) {
-    const major = Number(ant[1]);
-    const minor = Number(ant[2]);
-    if (major === 26 && minor === 6) return ['junho-26', 'julho-26', 'release'];
-    if (major === 26 && minor === 7) return ['julho-26', 'release'];
-    if (major === 26 && minor === 9) return ['release'];
-    return null;
-  }
-  if (DEVELOP_RE.test(title)) return ['develop'];
-  return ['develop'];
+  return allowedTargetsFromRules(title, loadBranchMap().rules);
 }
 
 /** Espelho de baseClassification.isRevertMr — título `revert:` ou segmento `revert` na source. */
@@ -725,8 +714,10 @@ async function enrichClickUpTasks(rawTasks: any[]): Promise<any[]> {
 
     let hasConflicts = false;
     let hasPipelineFailure = false;
+    let hasPipelineWarning = false;
     let hasPipelineRunning = false;
     const openMrs: any[] = [];
+    const mrAuthors = new Set<string>();
     let changeSize = 0;
     let filesChanged = 0;
 
@@ -757,10 +748,19 @@ async function enrichClickUpTasks(rawTasks: any[]): Promise<any[]> {
 
             const pipeStatus = mrDetails.head_pipeline?.status || mrDetails.pipeline?.status;
             if (pipeStatus === 'failed') {
-              hasPipelineFailure = true;
+              const pipelineId = mrDetails.head_pipeline?.id || mrDetails.pipeline?.id;
+              const jobs = pipelineId
+                ? await fetchPipelineJobSummaries(rawProjectPath, pipelineId)
+                : [];
+              const health = classifyPipelineHealth(pipeStatus, jobs);
+              if (health === 'warning') hasPipelineWarning = true;
+              else hasPipelineFailure = true;
             } else if (pipeStatus === 'running' || pipeStatus === 'pending') {
               hasPipelineRunning = true;
             }
+
+            const authorName = mrDetails.author?.name || mrDetails.author?.username;
+            if (authorName) mrAuthors.add(authorName);
           }
         }),
       );
@@ -792,9 +792,11 @@ async function enrichClickUpTasks(rawTasks: any[]): Promise<any[]> {
       has_back_ok: analysis.hasBackEndOk,
       has_conflicts: hasConflicts,
       has_pipeline_failure: hasPipelineFailure,
+      has_pipeline_warning: hasPipelineWarning,
       has_pipeline_running: hasPipelineRunning,
       change_size: changeSize > 0 ? changeSize : undefined,
       files_changed: filesChanged > 0 ? filesChanged : undefined,
+      mr_authors: mrAuthors.size > 0 ? Array.from(mrAuthors) : undefined,
     };
   });
 
@@ -838,6 +840,43 @@ export async function resolveClickUpStatus(taskId: string, requestedStatus: stri
   } catch (_) {}
 
   return requestedStatus;
+}
+
+/** Extrai textos legíveis de um payload GET /task/:id/comment do ClickUp. */
+export function extractClickUpCommentTexts(commentsRes: unknown): string[] {
+  const comments = (commentsRes as { comments?: unknown })?.comments ?? commentsRes ?? [];
+  const commentList = Array.isArray(comments) ? comments : [];
+  const texts: string[] = [];
+  for (const c of commentList) {
+    if (!c || typeof c !== 'object') continue;
+    const row = c as Record<string, unknown>;
+    if (typeof row.comment_text === 'string') texts.push(row.comment_text);
+    if (typeof row.text === 'string') texts.push(row.text);
+    if (Array.isArray(row.comment)) {
+      for (const item of row.comment) {
+        if (typeof item === 'string') {
+          texts.push(item);
+        } else if (item && typeof item === 'object' && typeof (item as { text?: string }).text === 'string') {
+          texts.push((item as { text: string }).text);
+        }
+      }
+    }
+  }
+  return texts;
+}
+
+/** Checagem pura sobre resposta já carregada (testável sem rede). */
+export function clickUpCommentsResponseHasProofAttestation(commentsRes: unknown): boolean {
+  return extractClickUpCommentTexts(commentsRes).some((t) => isProofAttestedCommentText(t));
+}
+
+export async function hasClickUpProofAttestedComment(taskId: string): Promise<boolean> {
+  try {
+    const commentsRes = await clickupRequest(`/task/${taskId}/comment`, 'GET', null, 5000);
+    return clickUpCommentsResponseHasProofAttestation(commentsRes);
+  } catch {
+    return false;
+  }
 }
 
 function clickupRequest(
@@ -995,6 +1034,27 @@ function gitlabRequest(
   });
 }
 
+async function fetchPipelineJobSummaries(
+  projectPath: string,
+  pipelineId: string | number,
+): Promise<Array<{ name?: string; status?: string }>> {
+  try {
+    const jobs = await gitlabRequest(
+      `/projects/${encodeURIComponent(projectPath)}/pipelines/${pipelineId}/jobs`,
+      'GET',
+      null,
+      3000,
+    );
+    if (!Array.isArray(jobs)) return [];
+    return jobs.map((job: { name?: string; status?: string }) => ({
+      name: job?.name,
+      status: job?.status,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export function crDevServerPlugin(): PluginOption {
   return {
     name: 'cr-dev-server-api',
@@ -1067,6 +1127,37 @@ export function crDevServerPlugin(): PluginOption {
               const entry = appendCrAction(body);
               res.setHeader('Content-Type', 'application/json');
               return res.end(JSON.stringify({ success: true, entry }));
+            }
+          }
+
+          if (pathname === '/api/config/branch-map') {
+            if (req.method === 'GET') {
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify(loadBranchMap()));
+            }
+            if (req.method === 'PUT') {
+              let body: { rules?: unknown; sourceNote?: string } | null = null;
+              try {
+                body = rawBody ? (JSON.parse(rawBody) as { rules?: unknown; sourceNote?: string }) : null;
+              } catch {
+                body = null;
+              }
+              const rules = Array.isArray(body?.rules) ? body.rules : null;
+              if (!rules || rules.length === 0 || !rules.every(isBranchMapRule)) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify({ error: 'rules inválidas' }));
+              }
+              const saved = saveBranchMap({
+                rules,
+                sourceNote: typeof body?.sourceNote === 'string' ? body.sourceNote : undefined,
+              });
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify(saved));
+            }
+            if (req.method === 'DELETE') {
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify(resetBranchMap()));
             }
           }
 
@@ -1151,11 +1242,32 @@ export function crDevServerPlugin(): PluginOption {
 
               const diffStats = getDiffStats(mrChanges);
               const rawPipeline = mrDetails?.head_pipeline || mrDetails?.pipeline;
+              let pipelineJobs:
+                | Array<{ id: number; name: string; stage: string; status: string; web_url?: string }>
+                | undefined;
+              if ((rawPipeline?.status || '').toLowerCase() === 'failed' && rawPipeline?.id) {
+                const rawJobs = await gitlabRequest(
+                  `/projects/${projectPath}/pipelines/${rawPipeline.id}/jobs`,
+                  'GET',
+                  null,
+                  3000,
+                ).catch(() => []);
+                if (Array.isArray(rawJobs)) {
+                  pipelineJobs = rawJobs.map((job: any) => ({
+                    id: job.id,
+                    name: job.name,
+                    stage: job.stage,
+                    status: job.status,
+                    web_url: job.web_url,
+                  }));
+                }
+              }
               const pipelineData = rawPipeline
                 ? {
                     id: rawPipeline.id,
                     status: rawPipeline.status,
                     web_url: rawPipeline.web_url,
+                    jobs: pipelineJobs,
                   }
                 : undefined;
 
@@ -1582,8 +1694,13 @@ export function crDevServerPlugin(): PluginOption {
             }
 
             const enrichment = buildMrEnrichmentFields(mrDetails, discussions);
-            const pipelineStatus =
+            let pipelineStatus =
               mrDetails?.head_pipeline?.status || mrDetails?.pipeline?.status || '';
+            const pipelineId = mrDetails?.head_pipeline?.id || mrDetails?.pipeline?.id;
+            if ((pipelineStatus || '').toLowerCase() === 'failed' && pipelineId) {
+              const jobs = await fetchPipelineJobSummaries(projectPathParam, pipelineId);
+              if (pipelineCountsAsSuccess(pipelineStatus, jobs)) pipelineStatus = 'success';
+            }
             const gate = validateNewModelMergeGates({
               taskTags: bodyData.taskTags,
               taskTitle: bodyData.taskTitle,
@@ -1625,17 +1742,20 @@ export function crDevServerPlugin(): PluginOption {
               const auditTaskId =
                 typeof bodyData.taskId === 'string' ? bodyData.taskId : '';
               if (auditTaskId) {
-                await clickupRequest(
-                  `/task/${auditTaskId}/comment`,
-                  'POST',
-                  {
-                    comment: markdownLiteToClickUpOpsLocal(
-                      '**CR — Prova de comportamento atestada.**',
-                    ),
-                    notify_all: false,
-                  },
-                  5000,
-                ).catch(() => null);
+                const alreadyAttested = await hasClickUpProofAttestedComment(auditTaskId);
+                if (!alreadyAttested) {
+                  await clickupRequest(
+                    `/task/${auditTaskId}/comment`,
+                    'POST',
+                    {
+                      comment: markdownLiteToClickUpOpsLocal(
+                        '**CR — Prova de comportamento atestada.**',
+                      ),
+                      notify_all: false,
+                    },
+                    5000,
+                  ).catch(() => null);
+                }
               }
 
               res.setHeader('Content-Type', 'application/json');
@@ -1848,6 +1968,13 @@ export function crDevServerPlugin(): PluginOption {
             } catch (_) {}
             const commentText = bodyData.commentText || bodyData.comment_text || 'Corrigir pipeline front-end';
             try {
+              if (
+                isProofAttestedCommentText(String(commentText)) &&
+                (await hasClickUpProofAttestedComment(taskId))
+              ) {
+                res.setHeader('Content-Type', 'application/json');
+                return res.end(JSON.stringify({ success: true, deduplicated: true, taskId }));
+              }
               // comment_text não renderiza markdown; usar ops ricos (bold/italic/code).
               // Espelha src/utils/clickupCommentFormat.ts (plugin Vite autocontido).
               const ops = markdownLiteToClickUpOpsLocal(String(commentText));

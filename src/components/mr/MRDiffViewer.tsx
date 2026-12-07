@@ -84,15 +84,15 @@ export function calculateFileDiffStats(diffText: string): DiffStats {
 
 export function getFileStatus(diff: MRFileDiff): { status: FileStatusType; label: string; badgeColor: string } {
   if (diff.new_file) {
-    return { status: 'new', label: 'Novo', badgeColor: 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/50' };
+    return { status: 'new', label: 'Novo', badgeColor: 'bg-emerald-950/80 text-emerald-400 border-emerald-800/50' };
   }
   if (diff.deleted_file) {
-    return { status: 'deleted', label: 'Deletado', badgeColor: 'bg-rose-950/80 text-rose-400 border border-rose-800/50' };
+    return { status: 'deleted', label: 'Deletado', badgeColor: 'bg-rose-950/80 text-rose-400 border-rose-800/50' };
   }
   if (diff.renamed_file) {
-    return { status: 'renamed', label: 'Renomeado', badgeColor: 'bg-purple-950/80 text-purple-400 border border-purple-800/50' };
+    return { status: 'renamed', label: 'Renomeado', badgeColor: 'bg-purple-950/80 text-purple-400 border-purple-800/50' };
   }
-  return { status: 'modified', label: 'Modificado', badgeColor: 'bg-amber-950/80 text-amber-400 border border-amber-800/50' };
+  return { status: 'modified', label: 'Modificado', badgeColor: 'bg-amber-950/80 text-amber-400 border-amber-800/50' };
 }
 
 export function parseDiff(diffText: string): ParsedDiffLine[] {
@@ -263,20 +263,20 @@ const TreeNodeItem: React.FC<{
       <div className="select-none">
         <div
           onClick={() => onToggleFolder(node.fullPath)}
-          className="flex items-center gap-1.5 py-1 px-2 hover:bg-slate-800/60 rounded cursor-pointer text-slate-300 text-xs font-mono transition-colors group"
+          className="flex items-center gap-1.5 py-1 px-2 hover:bg-muted/60 rounded cursor-pointer text-foreground text-xs font-mono transition-colors group"
           style={{ paddingLeft: `${depth * 12 + 8}px` }}
         >
           {isCollapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           )}
           {isCollapsed ? (
             <Folder className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
           ) : (
             <FolderOpen className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
           )}
-          <span className="truncate font-medium group-hover:text-slate-100">{node.name}</span>
+          <span className="truncate font-medium group-hover:text-foreground">{node.name}</span>
           <span className="ml-auto flex items-center gap-1 text-[10px] font-mono shrink-0">
             {node.stats.additions > 0 && (
               <span className="text-emerald-400">+{node.stats.additions}</span>
@@ -328,10 +328,10 @@ const TreeNodeItem: React.FC<{
       title={node.fullPath}
       className={`flex items-center gap-1.5 py-1.5 px-2 rounded cursor-pointer text-xs font-mono transition-colors group ${
         isSelected
-          ? 'bg-blue-600/25 text-blue-200 border-l-2 border-blue-500 font-semibold'
+          ? 'bg-primary/15 text-primary border-l-2 border-primary font-semibold'
           : isViewed
-          ? 'text-slate-500 hover:bg-slate-800/40 hover:text-slate-300 opacity-75'
-          : 'text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
+          ? 'text-muted-foreground hover:bg-muted/40 hover:text-foreground opacity-75'
+          : 'text-foreground hover:bg-muted/60 hover:text-foreground'
       }`}
       style={{ paddingLeft: `${depth * 12 + 8}px` }}
     >
@@ -343,7 +343,7 @@ const TreeNodeItem: React.FC<{
           onToggleViewed(node.fullPath, !isViewed);
         }}
         className={`p-0.5 rounded transition-colors shrink-0 ${
-          isViewed ? 'text-emerald-400 hover:text-emerald-300' : 'text-slate-600 hover:text-slate-400'
+          isViewed ? 'text-emerald-400 hover:text-emerald-300' : 'text-muted-foreground hover:text-muted-foreground'
         }`}
         title={isViewed ? 'Marcar como não visto' : 'Marcar como visto'}
         data-testid={`toggle-viewed-btn-${node.fullPath}`}
@@ -351,10 +351,10 @@ const TreeNodeItem: React.FC<{
         {isViewed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
       </button>
 
-      <StatusIcon className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-blue-400' : 'text-slate-400'}`} />
+      <StatusIcon className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-primary' : 'text-muted-foreground'}`} />
 
       {/* Visual File Name */}
-      <span className={`truncate flex-1 ${isViewed ? 'line-through decoration-slate-600' : ''}`}>
+      <span className={`truncate flex-1 ${isViewed ? 'line-through decoration-muted-foreground' : ''}`}>
         {node.name}
       </span>
 
@@ -368,7 +368,7 @@ const TreeNodeItem: React.FC<{
       )}
 
       {isViewed && (
-        <span className="text-[9px] px-1 py-0.2 rounded font-sans font-medium uppercase shrink-0 bg-emerald-950/40 text-emerald-400 border border-emerald-800/40">
+        <span className="text-[9px] px-1 py-0.2 rounded font-sans font-medium uppercase shrink-0 bg-emerald-950/40 text-emerald-400 border-emerald-800/40">
           Visto
         </span>
       )}
@@ -538,8 +538,8 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
 
   if (isLoading) {
     return (
-      <div className="p-8 text-center text-slate-400 flex items-center justify-center gap-2 bg-slate-900 border border-slate-800 rounded-lg">
-        <Clock className="w-4 h-4 animate-spin text-blue-400" />
+      <div className="p-8 text-center text-muted-foreground flex items-center justify-center gap-2 bg-card border rounded-lg">
+        <Clock className="w-4 h-4 animate-spin text-primary" />
         <span>Carregando alterações (diff) do GitLab...</span>
       </div>
     );
@@ -547,7 +547,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
 
   if (isError) {
     return (
-      <div className="p-8 text-center text-rose-400 bg-slate-900 border border-slate-800 rounded-lg">
+      <div className="p-8 text-center text-rose-400 bg-card border rounded-lg">
         Erro ao carregar Diffs do MR.
       </div>
     );
@@ -555,7 +555,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
 
   if (diffs.length === 0) {
     return (
-      <div className="p-8 text-center text-slate-500 bg-slate-900 border border-slate-800 rounded-lg">
+      <div className="p-8 text-center text-muted-foreground bg-card border rounded-lg">
         Nenhum arquivo modificado encontrado neste MR.
       </div>
     );
@@ -598,7 +598,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
 
   return (
     <div
-      className="h-full flex flex-col bg-slate-900 border border-slate-800 rounded-lg overflow-hidden"
+      className="h-full flex flex-col bg-card border rounded-lg overflow-hidden"
       data-testid="mr-diff-viewer"
     >
       {hasConflict && (
@@ -607,7 +607,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
           data-testid="diff-conflict-banner"
         >
           <div className="flex items-center gap-2 font-semibold">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
             <span>
               Atenção: Este Merge Request possui conflitos de merge com a branch de destino
               {targetBranch ? ` (${targetBranch})` : ''}!
@@ -636,12 +636,12 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
       )}
       <div className="flex-1 flex flex-row overflow-hidden">
         {/* Vertical File Tree Sidebar */}
-        <div className="w-72 border-r border-slate-800 flex flex-col bg-slate-950/70 shrink-0 select-none">
+        <div className="w-72 border-r flex flex-col bg-muted/70 shrink-0 select-none">
         {/* Sidebar Header */}
-        <div className="p-3 border-b border-slate-800 bg-slate-950/90 flex flex-col gap-2">
+        <div className="p-3 border-b bg-background/90 flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-blue-400" />
+            <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-primary" />
               Arquivos ({totalStats.totalFiles})
             </span>
             <div className="flex items-center gap-2">
@@ -649,12 +649,12 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
                 href={targetMrUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-sans font-medium text-blue-400 hover:text-white bg-blue-950/60 hover:bg-blue-900/80 border border-blue-800/60 px-2 py-0.5 rounded transition-colors shadow-sm"
+                className="inline-flex items-center gap-1 text-[11px] font-sans font-medium text-primary hover:text-primary-foreground bg-primary/10 hover:bg-primary/20 border-primary/30 px-2 py-0.5 rounded transition-colors shadow-sm"
                 title="Abrir Merge Request no GitLab em uma nova aba"
                 data-testid="sidebar-gitlab-mr-btn"
               >
                 <span>GitLab</span>
-                <ExternalLink className="w-3 h-3 text-blue-400" />
+                <ExternalLink className="w-3 h-3 text-primary" />
               </a>
               <div className="flex items-center gap-1.5 text-xs font-mono">
                 <span className="text-emerald-400 font-semibold">+{totalStats.additions}</span>
@@ -664,7 +664,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
           </div>
 
           {/* Contador só dos arquivos revisáveis — testes ficam fora da sequência */}
-          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 pt-0.5">
+          <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground pt-0.5">
             <span className="flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
               Vistos: {viewedReviewableCount}/{totalStats.reviewableFiles}
@@ -678,13 +678,13 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
 
           {/* File Search Filter */}
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
               placeholder="Filtrar arquivos..."
-              className="w-full bg-slate-900 border border-slate-800 text-slate-200 placeholder-slate-500 text-xs rounded pl-8 pr-2 py-1 font-mono focus:outline-none focus:border-blue-500/60"
+              className="w-full bg-card border text-foreground placeholder:text-muted-foreground text-xs rounded-md pl-8 pr-2 py-1 font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
         </div>
@@ -709,12 +709,12 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
       </div>
 
       {/* Main Diff Code Box */}
-      <div className="flex-1 flex flex-col min-w-0 bg-slate-950/90 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 bg-background/90 overflow-hidden">
         {/* Selected File Banner Header */}
-        <div className="p-3 border-b border-slate-800 bg-slate-900/80 flex items-center justify-between shrink-0 gap-x-2">
+        <div className="p-3 border-b bg-card/80 flex items-center justify-between shrink-0 gap-x-2">
           <div className="flex items-center gap-2 overflow-hidden">
-            <FileCode className="w-4 h-4 text-blue-400 shrink-0" />
-            <span className="text-xs font-mono font-semibold text-slate-200 truncate" title={activeDiff.new_path}>
+            <FileCode className="w-4 h-4 text-primary shrink-0" />
+            <span className="text-xs font-mono font-semibold text-foreground truncate" title={activeDiff.new_path}>
               {activeDiff.new_path}
             </span>
             <span
@@ -730,27 +730,27 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
               href={targetMrUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-sans font-semibold bg-blue-950/80 text-blue-300 border border-blue-800/60 hover:bg-blue-900/80 hover:text-white transition-all shrink-0 shadow-sm"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-sans font-semibold bg-primary/10 text-primary border-primary/30 hover:bg-primary/20 transition-[background-color,color,border-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] shrink-0 shadow-sm"
               title="Abrir Merge Request no GitLab em uma nova aba"
               data-testid="open-mr-gitlab-btn"
             >
-              <GitPullRequest className="w-3.5 h-3.5 text-blue-400" />
+              <GitPullRequest className="w-3.5 h-3.5 text-primary" />
               <span>Abrir MR no GitLab</span>
-              <ExternalLink className="w-3 h-3 text-blue-400" />
+              <ExternalLink className="w-3 h-3 text-primary" />
             </a>
 
             {/* Mark as viewed toggle button */}
             <button
               type="button"
               onClick={() => handleToggleViewed(activeDiff.new_path, !isCurrentFileViewed)}
-              className={`px-2.5 py-1 rounded text-xs font-sans font-semibold flex items-center gap-1.5 transition-all ${
+              className={`px-2.5 py-1 rounded text-xs font-sans font-semibold flex items-center gap-1.5 transition-[background-color,color,border-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${
                 isCurrentFileViewed
-                  ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 hover:bg-emerald-900/60'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white border border-slate-700'
+                  ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60 hover:bg-emerald-900/60'
+                  : 'bg-muted text-foreground hover:bg-accent border'
               }`}
               data-testid="toggle-current-file-viewed-btn"
             >
-              <CheckCircle2 className={`w-3.5 h-3.5 ${isCurrentFileViewed ? 'text-emerald-400' : 'text-slate-400'}`} />
+              <CheckCircle2 className={`w-3.5 h-3.5 ${isCurrentFileViewed ? 'text-emerald-400' : 'text-muted-foreground'}`} />
               <span>{isCurrentFileViewed ? 'Visto' : 'Marcar como visto'}</span>
             </button>
 
@@ -762,26 +762,26 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
         </div>
 
         {/* Code Diff Container */}
-        <div className="flex-1 overflow-auto p-4 font-mono text-xs bg-slate-950/90 text-slate-200">
-          <div className="border border-slate-800 rounded overflow-hidden">
+        <div className="flex-1 overflow-auto p-4 font-mono text-xs bg-background/90 text-foreground">
+          <div className="border rounded-md overflow-hidden">
             {parsedLines.map((lineInfo) => {
               const { lineIndex, content, type, oldLine, newLine } = lineInfo;
               const isAddition = type === 'addition';
               const isDeletion = type === 'deletion';
               const isHeader = type === 'header';
 
-              let lineBg = 'hover:bg-slate-800/40';
-              let textColor = 'text-slate-300';
+              let lineBg = 'hover:bg-muted/50';
+              let textColor = 'text-foreground';
 
               if (isAddition) {
-                lineBg = 'bg-emerald-950/30 hover:bg-emerald-900/30';
-                textColor = 'text-emerald-300';
+                lineBg = 'bg-emerald-500/15 hover:bg-emerald-500/20';
+                textColor = 'text-emerald-700 dark:text-emerald-300';
               } else if (isDeletion) {
-                lineBg = 'bg-rose-950/30 hover:bg-rose-900/30';
-                textColor = 'text-rose-300';
+                lineBg = 'bg-rose-500/15 hover:bg-rose-500/20';
+                textColor = 'text-rose-700 dark:text-rose-300';
               } else if (isHeader) {
-                lineBg = 'bg-blue-950/40';
-                textColor = 'text-blue-400 font-semibold';
+                lineBg = 'bg-muted';
+                textColor = 'text-muted-foreground font-semibold';
               }
 
               const gitlabCommentsForLine = gitlabComments.filter((c) => {
@@ -818,9 +818,9 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
                 <React.Fragment key={lineIndex}>
                   <div className={`flex items-start group px-2 py-0.5 ${lineBg}`}>
                     {/* Line Numbers (Old / New) */}
-                    <div className="w-16 select-none text-slate-600 text-right pr-3 shrink-0 flex justify-end gap-2 text-[11px] font-mono">
-                      <span className="w-6 text-slate-600">{oldLine ?? ''}</span>
-                      <span className="w-6 text-slate-500">{newLine ?? ''}</span>
+                    <div className="w-16 select-none text-muted-foreground text-right pr-3 shrink-0 flex justify-end gap-2 text-[11px] font-mono">
+                      <span className="w-6 text-muted-foreground">{oldLine ?? ''}</span>
+                      <span className="w-6 text-muted-foreground">{newLine ?? ''}</span>
                     </div>
 
                     {/* Comment Trigger Button */}
@@ -835,7 +835,7 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
                             oldLine,
                           })
                         }
-                        className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 mr-2 text-slate-400 hover:text-blue-400 shrink-0"
+                        className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 mr-2 text-muted-foreground hover:text-primary shrink-0"
                         title={`Comentar na linha ${displayLineNum}`}
                         data-testid={`add-comment-btn-${lineIndex}`}
                       >
@@ -853,20 +853,20 @@ export const MRDiffViewer: React.FC<MRDiffViewerProps> = ({
                   {allCommentsForLine.map((c) => (
                     <div
                       key={c.id}
-                      className="ml-24 my-1.5 p-2.5 bg-blue-950/60 border-l-2 border-l-blue-500 rounded text-xs text-slate-200"
+                      className="ml-24 my-1.5 p-2.5 bg-primary/10 border-l-2 border-l-primary rounded-md text-xs text-foreground"
                       data-testid={`submitted-comment-${lineIndex}`}
                     >
-                      <div className="flex items-center justify-between font-semibold text-[11px] text-blue-400 mb-1">
+                      <div className="flex items-center justify-between font-semibold text-[11px] text-primary mb-1">
                         <span className="flex items-center gap-1">
                           <Check className="w-3 h-3 text-emerald-400" />
                           Comentário GitLab
                         </span>
-                        <span className="flex items-center gap-1 text-[10px] text-slate-400 font-sans">
-                          <User className="w-3 h-3 text-slate-500" />
+                        <span className="flex items-center gap-1 text-[10px] text-muted-foreground font-sans">
+                          <User className="w-3 h-3 text-muted-foreground" />
                           {c.author}
                         </span>
                       </div>
-                      <p className="text-slate-300 whitespace-pre-wrap">{c.note}</p>
+                      <p className="text-foreground whitespace-pre-wrap">{c.note}</p>
                     </div>
                   ))}
 

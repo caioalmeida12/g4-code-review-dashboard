@@ -25,12 +25,12 @@ export const useTaskUrlParams = () => {
 
   const [groupBy, setGroupBy] = useQueryState(
     'groupBy',
-    parseAsBoolean.withDefault(false)
+    parseAsBoolean.withDefault(true)
   );
 
   const [sortBySize, setSortBySize] = useQueryState(
     'sortBySize',
-    parseAsBoolean.withDefault(false)
+    parseAsBoolean.withDefault(true)
   );
 
   return {

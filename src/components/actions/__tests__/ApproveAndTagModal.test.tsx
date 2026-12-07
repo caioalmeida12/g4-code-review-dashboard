@@ -631,6 +631,66 @@ describe('ApproveAndTagModal Component (Slice 5)', () => {
     });
   });
 
+  it('hidrata prova atestada a partir do ClickUp e não posta comentário de auditoria duplicado', async () => {
+    const user = userEvent.setup();
+    const handleClose = vi.fn();
+    const handleSuccess = vi.fn();
+    let proofAuditPosts = 0;
+
+    server.use(
+      http.get('*/api/clickup/tasks/86851abc1/comments', () =>
+        HttpResponse.json([
+          {
+            id: 'c-proof',
+            text: 'Print do fluxo antes/depois.',
+            date: '1700000000000',
+            user: 'dev',
+          },
+          {
+            id: 'c-attest',
+            text: 'CR — Prova de comportamento atestada.',
+            date: '1700000100000',
+            user: 'revisor',
+          },
+        ]),
+      ),
+      http.post('*/api/clickup/tasks/:taskId/comments', async ({ request }) => {
+        const body = (await request.json()) as { commentText?: string };
+        if (body.commentText?.match(/prova de comportamento atestada/i)) {
+          proofAuditPosts += 1;
+        }
+        return HttpResponse.json({ success: true });
+      }),
+    );
+
+    const Wrapper = createTestWrapper();
+    render(
+      <ApproveAndTagModal
+        isOpen={true}
+        taskId="86851abc1"
+        taskCustomId="FLEX-101"
+        mrIid={101}
+        initialWithoutAdvancing={true}
+        onClose={handleClose}
+        onSuccess={handleSuccess}
+      />,
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('proof-toggle-seen')).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(screen.getByTestId('confirm-approve-btn')).not.toBeDisabled();
+
+    await user.click(screen.getByTestId('confirm-approve-btn'));
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalled();
+      expect(handleClose).toHaveBeenCalled();
+    });
+    expect(proofAuditPosts).toBe(0);
+  });
+
   it('deve inicializar no modo sem avançar quando a prop initialWithoutAdvancing for verdadeira', () => {
     const Wrapper = createTestWrapper();
 

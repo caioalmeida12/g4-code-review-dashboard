@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { filterTasksBySearch, useTasks } from '../useTasks';
+import { filterTasksBySearch, matchesTaskStatus, useTasks } from '../useTasks';
 import { server } from '../../../api/mocks/server';
 import { mockClickUpTasks } from '../../../api/mocks/mockTasks';
 
@@ -101,6 +101,88 @@ describe('useTasks — busca client-side', () => {
         'task-3',
       ]);
     });
+  });
+});
+
+describe('useTasks — refs colados com filtro de status', () => {
+  it('com status all retorna todas as tasks dos refs', async () => {
+    server.use(
+      http.get('*/api/clickup/tasks/by-ids', ({ request }) => {
+        const url = new URL(request.url);
+        const ids = new Set((url.searchParams.get('ids') || '').split(',').filter(Boolean));
+        return HttpResponse.json(
+          mockClickUpTasks.filter((task) => ids.has(task.id) || ids.has(task.custom_id || '')),
+        );
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useTasks({ status: 'all', search: 'task-1 task-2 task-3' }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.hasExplicitRefs).toBe(true);
+      expect(result.current.tasks.map((t) => t.id).sort()).toEqual(['task-1', 'task-2', 'task-3']);
+      expect(result.current.allRefTasks).toHaveLength(3);
+    });
+  });
+
+  it('com status code-review filtra apenas tasks em code review', async () => {
+    server.use(
+      http.get('*/api/clickup/tasks/by-ids', ({ request }) => {
+        const url = new URL(request.url);
+        const ids = new Set((url.searchParams.get('ids') || '').split(',').filter(Boolean));
+        return HttpResponse.json(
+          mockClickUpTasks.filter((task) => ids.has(task.id) || ids.has(task.custom_id || '')),
+        );
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useTasks({ status: 'code-review', search: 'task-1 task-2 task-3' }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => {
+      expect(result.current.tasks.map((t) => t.id).sort()).toEqual(['task-1', 'task-3']);
+    });
+  });
+
+  it('com status qa filtra apenas tasks em QA', async () => {
+    server.use(
+      http.get('*/api/clickup/tasks/by-ids', ({ request }) => {
+        const url = new URL(request.url);
+        const ids = new Set((url.searchParams.get('ids') || '').split(',').filter(Boolean));
+        return HttpResponse.json(
+          mockClickUpTasks.filter((task) => ids.has(task.id) || ids.has(task.custom_id || '')),
+        );
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useTasks({ status: 'qa', search: 'task-1 task-2 task-3' }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => {
+      expect(result.current.tasks.map((t) => t.id)).toEqual(['task-2']);
+    });
+  });
+});
+
+describe('matchesTaskStatus', () => {
+  it('mapeia aliases de correção', () => {
+    expect(
+      matchesTaskStatus(
+        {
+          ...mockClickUpTasks[0],
+          status: { status: 'pendência/correção', color: '', type: 'custom' },
+        },
+        'correcao',
+      ),
+    ).toBe(true);
   });
 });
 

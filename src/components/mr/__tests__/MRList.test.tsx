@@ -77,9 +77,8 @@ describe('MRList Component', () => {
     expect(screen.getByTestId('mr-project-badge-202')).toHaveTextContent('Projeto: crm-service');
     expect(screen.getByTestId('mr-type-badge-202')).toHaveTextContent('Back-End');
 
-    // Item de Back-End possui estilização de fundo/borda em tom roxo/púrpura
-    const backEndCard = screen.getByTestId('mr-item-202');
-    expect(backEndCard.className).toContain('border-purple-800');
+    expect(screen.getByTestId('mr-item-101')).toHaveTextContent('Dev Front');
+    expect(screen.getByTestId('mr-item-202')).toHaveTextContent('Dev Back');
   });
 
   it('deve exibir badge e botão de retorno para correção quando o MR tiver conflito de merge', async () => {

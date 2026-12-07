@@ -30,7 +30,9 @@ export function App() {
       <NuqsAdapter>
         <AppRoutes />
       </NuqsAdapter>
-      <ReactQueryDevtools initialIsOpen={false} buttonPosition="bottom-right" />
+      {import.meta.env.VITE_RQ_DEVTOOLS === 'true' ? (
+        <ReactQueryDevtools initialIsOpen={false} buttonPosition="bottom-right" />
+      ) : null}
     </QueryClientProvider>
   );
 }

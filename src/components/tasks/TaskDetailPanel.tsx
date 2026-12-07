@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTaskUrlParams } from '../../hooks/useTaskUrlParams';
-import { useTasks } from '../../hooks/entities/useTasks';
+import { useTaskComments, useTasks } from '../../hooks/entities/useTasks';
 import { useTaskMRs } from '../../hooks/entities/useMRs';
 import {
   useApproveMR,
@@ -20,7 +20,6 @@ import {
   getMRProjectName,
   getNextMrIid,
   isFlexPlatformMr,
-  isFrontendMR,
 } from '../../utils/mrUtils';
 import { resolveEffectiveCrModel } from '../../utils/crModel';
 import { evaluateTaskMergeReadiness } from '../../utils/newModelGates';
@@ -29,6 +28,7 @@ import {
   isProofAttestedInSession,
   setProofAttestedInSession,
 } from '../../utils/proofAttestationSession';
+import { hasProofAttestedComment } from '../../utils/proofAttestation';
 import {
   isDiffReviewedInSession,
   setDiffReviewedInSession,
@@ -39,7 +39,6 @@ import {
 } from '../../utils/resolveReviewIntention';
 import {
   User,
-  Tag,
   FileText,
   ArrowLeft,
   GitPullRequest,
@@ -47,8 +46,14 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  Loader2,
+  AlertTriangle,
 } from 'lucide-react';
+import { useBranchMapVersion } from '../../hooks/entities/useBranchMap';
+import { classifyPipelineHealth } from '../../utils/pipelineJobPolicy';
+import { Button } from '../ui/button';
+import { Badge } from '../ui/badge';
+import { cn } from '../../lib/utils';
+import { StatusPill, statusTone } from '../../utils/statusTone';
 
 interface TaskDetailPanelProps {
   onOpenApproveModal?: (
@@ -91,6 +96,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 }) => {
   const { taskId, status, search, mrId, setMrId } = useTaskUrlParams();
   const { tasks } = useTasks({ status, search });
+  const { comments: taskComments } = useTaskComments(taskId, Boolean(taskId));
   const { mrs: taskMrs, isFetching: isMRsFetching } = useTaskMRs(taskId);
   const [activeTab, setActiveTab] = useState<'details' | 'diff' | 'pipeline'>('details');
   const [mergeError, setMergeError] = useState<string | null>(null);
@@ -101,11 +107,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const mergeMRMutation = useMergeMR();
   const approveMRMutation = useApproveMR();
   const returnWithReasonMutation = useReturnWithReason();
+  const branchMapVersion = useBranchMapVersion();
+  void branchMapVersion;
 
   const selectedTask = tasks.find((t) => t.id === taskId || t.custom_id === taskId);
   const isValidMrId = Boolean(mrId) && mrId !== 'undefined';
 
   const prevTaskIdRef = useRef<string>(taskId);
+  /** Por taskId: usuário desmarcou "Vi a prova" ou marcou "Não encontrei" nesta sessão. */
+  const proofManualNegativeRef = useRef<Map<string, boolean>>(new Map());
 
   // Reseta mrId quando o usuário navega para outra tarefa na listagem lateral
   useEffect(() => {
@@ -117,6 +127,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     setProofNotFound(false);
     setMergeError(null);
   }, [taskId, setMrId]);
+
+  useEffect(() => {
+    if (!taskId || proofManualNegativeRef.current.get(taskId)) return;
+    if (!hasProofAttestedComment(taskComments)) return;
+    setProofAttested(true);
+    setProofAttestedInSession(taskId, true);
+  }, [taskId, taskComments]);
 
   // Quando mrId muda na URL, ativa automaticamente a aba do Diff se mrId estiver preenchido
   useEffect(() => {
@@ -150,7 +167,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
   if (!taskId || !selectedTask) {
     return (
-      <div className="h-full flex items-center justify-center p-8 text-center text-slate-500 bg-slate-900 border border-slate-800 rounded-lg">
+      <div className="h-full flex items-center justify-center p-8 text-center text-sm text-muted-foreground">
         Selecione uma tarefa na tabela para ver os detalhes e Merge Requests.
       </div>
     );
@@ -162,9 +179,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     numericMrIid ?? (taskMrs[0]?.iid != null ? Number(taskMrs[0].iid) : null);
 
   const selectedMr = taskMrs.find((m) => m.iid === numericMrIid) || taskMrs[0];
-  const selectedMrIsFrontend = selectedMr ? isFrontendMR(selectedMr) : true;
   const selectedMrProjectName = selectedMr ? getMRProjectName(selectedMr) : '';
   const mrPipelineStatus = selectedMr?.pipeline?.status;
+  const pipelineHealth = classifyPipelineHealth(mrPipelineStatus, selectedMr?.pipeline?.jobs);
   const crModel = resolveEffectiveCrModel(selectedTask.tags, taskMrs);
   const mergeReadiness = evaluateTaskMergeReadiness(
     selectedTask,
@@ -207,8 +224,24 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   });
 
   const handleProofAttestedChange = (value: boolean) => {
+    if (!value) {
+      proofManualNegativeRef.current.set(selectedTask.id, true);
+    } else {
+      proofManualNegativeRef.current.delete(selectedTask.id);
+    }
     setProofAttestedInSession(selectedTask.id, value);
     setProofAttested(value);
+  };
+
+  const handleProofNotFoundChange = (value: boolean) => {
+    if (value) {
+      proofManualNegativeRef.current.set(selectedTask.id, true);
+      setProofAttested(false);
+      setProofAttestedInSession(selectedTask.id, false);
+    } else if (proofManualNegativeRef.current.get(selectedTask.id)) {
+      proofManualNegativeRef.current.delete(selectedTask.id);
+    }
+    setProofNotFound(value);
   };
 
   const handleDiffReviewedChange = (value: boolean) => {
@@ -362,33 +395,40 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     }
   };
 
-  let pipelineTabClass = 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/50';
   let PipelineTabIcon = Activity;
+  let pipelineTabVariant: 'default' | 'outline' | 'secondary' | 'destructive' = 'outline';
 
-  if (mrPipelineStatus === 'success') {
+  if (pipelineHealth === 'warning') {
+    PipelineTabIcon = AlertTriangle;
+    pipelineTabVariant = activeTab === 'pipeline' ? 'secondary' : 'outline';
+  } else if (mrPipelineStatus === 'success') {
     PipelineTabIcon = CheckCircle2;
-    pipelineTabClass =
-      activeTab === 'pipeline'
-        ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30 font-semibold'
-        : 'bg-emerald-950/70 hover:bg-emerald-900/90 text-emerald-300 border border-emerald-700/60 font-semibold';
+    pipelineTabVariant = activeTab === 'pipeline' ? 'default' : 'outline';
   } else if (mrPipelineStatus === 'failed') {
     PipelineTabIcon = XCircle;
-    pipelineTabClass =
-      activeTab === 'pipeline'
-        ? 'bg-rose-600 text-white shadow-sm shadow-rose-600/30 font-semibold'
-        : 'bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-700/80 font-bold animate-pulse';
+    pipelineTabVariant = activeTab === 'pipeline' ? 'destructive' : 'outline';
   } else if (mrPipelineStatus === 'running') {
     PipelineTabIcon = Clock;
-    pipelineTabClass =
-      activeTab === 'pipeline'
-        ? 'bg-amber-600 text-white shadow-sm shadow-amber-600/30 font-semibold'
-        : 'bg-amber-950/70 hover:bg-amber-900/90 text-amber-300 border border-amber-700/60 font-semibold';
+    pipelineTabVariant = activeTab === 'pipeline' ? 'secondary' : 'outline';
   } else {
-    pipelineTabClass =
-      activeTab === 'pipeline'
-        ? 'bg-blue-600 text-white shadow-sm'
-        : 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/50';
+    pipelineTabVariant = activeTab === 'pipeline' ? 'secondary' : 'outline';
   }
+
+  const mrAuthorNamesFromMrs = [
+    ...new Set(
+      taskMrs
+        .map((m) => m.author?.name || m.author?.username)
+        .filter((name): name is string => Boolean(name)),
+    ),
+  ];
+  const mrAuthorNames =
+    mrAuthorNamesFromMrs.length > 0
+      ? mrAuthorNamesFromMrs
+      : selectedTask.mr_authors?.length
+        ? selectedTask.mr_authors
+        : selectedTask.creator?.username
+          ? [selectedTask.creator.username]
+          : [];
 
   const otherActionIds = buildOtherActionIds(
     intention.primary.id,
@@ -403,7 +443,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     proofNotFound,
     diffReviewed,
     onProofAttestedChange: handleProofAttestedChange,
-    onProofNotFoundChange: setProofNotFound,
+    onProofNotFoundChange: handleProofNotFoundChange,
     onDiffReviewedChange: handleDiffReviewedChange,
     onPrimaryAction: (id: ReviewPrimaryActionId) => {
       void handlePrimaryAction(id);
@@ -415,119 +455,138 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const readingMr =
     (activeTab === 'diff' || activeTab === 'pipeline') && Boolean(numericMrIid);
 
+  const taskStatusTone = statusTone(selectedTask.status?.status);
+
   return (
     <div
-      className="h-full flex flex-col bg-slate-900 border border-slate-800 rounded-lg overflow-hidden"
+      className="h-full min-h-0 flex flex-col bg-background text-foreground overflow-hidden"
       data-testid="task-detail-panel"
     >
-      {/* Header */}
-      <div className="p-4 border-b border-slate-800 bg-slate-950/40 relative">
-        {/* Top Loading Progress Line */}
-        {isMRsFetching && (
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-600 via-cyan-400 to-indigo-600 animate-pulse z-10" />
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs font-bold text-blue-400">
+      <div className="px-6 py-4 border-b bg-background shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap min-w-0">
+            <span className="font-mono text-xs text-muted-foreground">
               {selectedTask.custom_id || selectedTask.id}
             </span>
-            {isMRsFetching && (
-              <Loader2 className="w-3.5 h-3.5 text-blue-400 animate-spin" />
+            <StatusPill
+              tone={taskStatusTone.textClass}
+              label={taskStatusTone.label}
+              solid={taskStatusTone.solid}
+            />
+            {mrAuthorNames.length > 0 && (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground min-w-0">
+                <User className="size-3 shrink-0" />
+                <span className="truncate">{mrAuthorNames.join(', ')}</span>
+              </span>
+            )}
+            {selectedTask.url && (
+              <a
+                href={selectedTask.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+              >
+                ClickUp ↗
+              </a>
             )}
             {isValidMrId && numericMrIid && (
-              <span
-                className={`px-2 py-0.5 rounded text-[11px] font-mono border ${
-                  selectedMrIsFrontend
-                    ? 'bg-blue-950 text-blue-300 border-blue-800/60'
-                    : 'bg-purple-950 text-purple-300 border-purple-700/60'
-                }`}
-              >
+              <Badge variant="outline" className="text-[11px] font-mono">
                 MR #{numericMrIid}
                 {selectedMrProjectName ? ` (${selectedMrProjectName})` : ''}
-              </span>
+              </Badge>
             )}
           </div>
 
           {isValidMrId && onToggleExpand && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               onClick={onToggleExpand}
-              className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded border border-slate-700 transition-colors font-mono"
-              title={isExpanded ? 'Restaurar visualização lado a lado' : 'Expandir tela cheia para leitura do diff'}
+              title={
+                isExpanded
+                  ? 'Restaurar visualização lado a lado'
+                  : 'Expandir tela cheia para leitura do diff'
+              }
               data-testid="toggle-expand-btn"
             >
-              {isExpanded ? '↙ Restringir' : '⤢ Expandir Tela Cheia'}
-            </button>
+              {isExpanded ? 'Restringir' : 'Expandir'}
+            </Button>
           )}
         </div>
 
-        <h2 className="text-sm font-semibold text-slate-100 leading-snug">
+        <h2 className="text-lg font-semibold tracking-tight text-foreground mt-1 leading-snug">
           {selectedTask.name}
         </h2>
 
-        {selectedMr?.iid ? (
-          <ActivityAppBreakdown
-            entry={{
-              mrIid: selectedMr.iid,
-              projectPath: selectedMr.project_path,
-            }}
-            autoLoad
-          />
-        ) : null}
-
-        {/* Tab Navigation when an MR is selected */}
         {isValidMrId && numericMrIid && (
-          <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-800/80">
-            <button
+          <div className="mt-3 inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5">
+            <Button
               type="button"
+              variant={activeTab === 'details' ? 'secondary' : 'ghost'}
+              size="xs"
               onClick={() => setActiveTab('details')}
-              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                activeTab === 'details'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
+              className={activeTab === 'details' ? 'bg-background shadow-xs' : undefined}
               data-testid="tab-details"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Detalhes da Tarefa</span>
-            </button>
+              Detalhes
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant={activeTab === 'diff' ? 'secondary' : 'ghost'}
+              size="xs"
               onClick={() => setActiveTab('diff')}
-              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                activeTab === 'diff'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
+              className={activeTab === 'diff' ? 'bg-background shadow-xs' : undefined}
               data-testid="tab-diff"
             >
               <GitPullRequest className="w-3.5 h-3.5" />
-              <span>Diff do MR #{numericMrIid}</span>
-            </button>
+              Diff do MR #{numericMrIid}
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant={pipelineTabVariant}
+              size="xs"
               onClick={() => setActiveTab('pipeline')}
-              className={`px-3 py-1 rounded-md text-xs flex items-center gap-1.5 transition-all ${pipelineTabClass}`}
+              className={cn(
+                activeTab === 'pipeline' && 'bg-background shadow-xs',
+                mrPipelineStatus === 'success' &&
+                  activeTab !== 'pipeline' &&
+                  'text-status-approved',
+                pipelineHealth === 'warning' &&
+                  activeTab !== 'pipeline' &&
+                  'text-amber-600 dark:text-amber-300',
+                mrPipelineStatus === 'failed' &&
+                  pipelineHealth !== 'warning' &&
+                  activeTab !== 'pipeline' &&
+                  'text-status-fix',
+                mrPipelineStatus === 'running' &&
+                  activeTab !== 'pipeline' &&
+                  'text-status-progress',
+              )}
               data-testid="tab-pipeline"
             >
-              <PipelineTabIcon className={`w-3.5 h-3.5 ${mrPipelineStatus === 'running' ? 'animate-spin' : ''}`} />
-              <span>Pipeline do MR #{numericMrIid}</span>
-            </button>
+              <PipelineTabIcon
+                className={cn('w-3.5 h-3.5', mrPipelineStatus === 'running' && 'animate-spin')}
+              />
+              Pipeline do MR #{numericMrIid}
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               onClick={() => {
                 setMrId('');
                 setActiveTab('details');
               }}
-              className="ml-auto text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1 bg-slate-800/60 px-2 py-1 rounded hover:bg-slate-800"
               title="Fechar visualização de MR"
             >
               <ArrowLeft className="w-3 h-3" />
-              <span>Voltar aos detalhes</span>
-            </button>
+              Voltar
+            </Button>
           </div>
         )}
       </div>
@@ -567,7 +626,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               />
             )}
           </div>
-          <div className="shrink-0 border-t border-slate-800 bg-slate-950/90 px-3 py-2 relative z-20">
+          <div className="shrink-0 border-t bg-background px-3 py-2 relative z-20">
             <ReviewChecklist
               {...checklistSharedProps}
               layout="dock"
@@ -575,7 +634,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               onDockOpenChange={setChecklistDockOpen}
             />
             {mergeError && (
-              <p className="mt-1.5 text-[10px] text-rose-400" data-testid="merge-error">
+              <p className="mt-1.5 text-[10px] text-destructive" data-testid="merge-error">
                 {mergeError}
               </p>
             )}
@@ -583,7 +642,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               !mergeReadiness.gate.allowed &&
               intention.primary.id === 'merge' && (
                 <p
-                  className="mt-1.5 text-[10px] text-amber-400/90"
+                  className="mt-1.5 text-[10px] text-status-qa"
                   data-testid="merge-blocked-reason"
                   title={mergeReadiness.gate.reason || ''}
                 >
@@ -594,119 +653,79 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         </div>
       ) : (
         <div
-          className="flex-1 overflow-y-auto flex flex-col"
+          className="flex-1 min-h-0 overflow-y-auto px-6 py-5 flex flex-col gap-6"
           data-testid="task-detail-scroll"
         >
-          <div className="p-4 pb-2 shrink-0">
-            <ReviewChecklist {...checklistSharedProps} layout="inline" />
-            {mergeError && (
-              <p className="mt-1.5 text-[10px] text-rose-400" data-testid="merge-error">
-                {mergeError}
+          <ReviewChecklist {...checklistSharedProps} layout="inline" />
+          {mergeError && (
+            <p className="order-1 -mt-4 text-[11px] text-destructive" data-testid="merge-error">
+              {mergeError}
+            </p>
+          )}
+          {crModel === 'new' &&
+            !mergeReadiness.gate.allowed &&
+            intention.primary.id === 'merge' && (
+              <p
+                className="order-1 -mt-4 text-[11px] text-status-qa"
+                data-testid="merge-blocked-reason"
+                title={mergeReadiness.gate.reason || ''}
+              >
+                {mergeReadiness.gate.reason}
               </p>
             )}
-            {crModel === 'new' &&
-              !mergeReadiness.gate.allowed &&
-              intention.primary.id === 'merge' && (
-                <p
-                  className="mt-1.5 text-[10px] text-amber-400/90"
-                  data-testid="merge-blocked-reason"
-                  title={mergeReadiness.gate.reason || ''}
-                >
-                  {mergeReadiness.gate.reason}
+
+          <section className="order-2 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                Merge Requests
+                <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
+                  {selectedTask.mr_urls?.length || 0}
+                </span>
+              </h3>
+              {(selectedTask.tags || []).length > 0 && (
+                <p className="text-[10px] text-muted-foreground/75 font-mono text-right truncate">
+                  {selectedTask.tags.map((t) => t.name).join(' · ')}
                 </p>
               )}
-          </div>
-
-          <div className="p-4 pt-2 space-y-6">
-            <div className="grid grid-cols-2 gap-4 text-xs">
-              <div className="flex items-center gap-2 text-slate-300">
-                <User className="w-4 h-4 text-slate-500" />
-                <span className="text-slate-400">Solicitante:</span>
-                <span className="font-medium text-slate-200">
-                  {selectedTask.creator.username}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 text-slate-300">
-                <Tag className="w-4 h-4 text-slate-500" />
-                <span className="text-slate-400">Tags:</span>
-                <div className="flex flex-wrap gap-1">
-                  {selectedTask.tags.map((t) => {
-                    const tName = t.name.toLowerCase().trim();
-                    let styleClass = 'bg-slate-800 text-slate-200 border-slate-700';
-                    if (
-                      tName === 'cr-ok' ||
-                      tName === 'cr-front-end-ok' ||
-                      tName === 'cr-front-ok' ||
-                      tName === 'front-end-ok'
-                    ) {
-                      styleClass =
-                        'bg-emerald-950/90 text-emerald-300 border-emerald-500/50';
-                    } else if (
-                      tName === 'cr-back-end-ok' ||
-                      tName === 'cr-backend-ok' ||
-                      tName === 'cr-back-ok'
-                    ) {
-                      styleClass =
-                        'bg-purple-950/90 text-purple-300 border-purple-500/50';
-                    } else if (
-                      tName === 'cr-corrigir' ||
-                      tName.includes('corrigir') ||
-                      tName.includes('pendencia') ||
-                      tName.includes('pendência')
-                    ) {
-                      styleClass = 'bg-rose-950/90 text-rose-300 border-rose-500/50';
-                    } else if (tName.includes('qa') || tName.includes('homolog')) {
-                      styleClass = 'bg-amber-950/90 text-amber-300 border-amber-500/50';
-                    }
-
-                    return (
-                      <span
-                        key={t.name}
-                        className={`px-2 py-0.5 rounded text-[11px] font-mono font-medium border ${styleClass} whitespace-nowrap shadow-sm`}
-                      >
-                        {t.name}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
             </div>
+            <MRList taskId={selectedTask.id} />
+            {selectedMr?.iid ? (
+              <ActivityAppBreakdown
+                entry={{
+                  mrIid: selectedMr.iid,
+                  projectPath: selectedMr.project_path,
+                }}
+                autoLoad
+              />
+            ) : null}
+          </section>
 
-            {selectedTask.description && (
-              <div className="space-y-1.5">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5" /> Descrição
-                </h3>
-                <p className="text-xs text-slate-300 bg-slate-950/50 p-3 rounded border border-slate-800/80 whitespace-pre-wrap">
-                  {selectedTask.description}
-                </p>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Merge Requests ({selectedTask.mr_urls?.length || 0})
+          {selectedTask.description ? (
+            <section className="order-4 space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Descrição
               </h3>
-              <MRList taskId={selectedTask.id} />
-            </div>
+              <p className="text-[13px] leading-relaxed text-foreground/90 whitespace-pre-wrap">
+                {selectedTask.description}
+              </p>
+            </section>
+          ) : null}
 
-            {Boolean(taskMrs.length > 0) && (
-              <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-blue-400" /> Pipeline do MR #
-                  {numericMrIid || taskMrs[0]?.iid || taskMrs[0]?.id}
-                </h3>
-                <div className="h-90 rounded-lg overflow-hidden border border-slate-800 shadow-md">
-                  <PipelineViewer
-                    mrIid={Number(numericMrIid || taskMrs[0]?.iid || taskMrs[0]?.id)}
-                    taskId={selectedTask.id}
-                    projectPath={selectedMr?.project_path || taskMrs[0]?.project_path}
-                  />
-                </div>
+          {Boolean(taskMrs.length > 0) && (
+            <section className="order-5 space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5" /> Pipeline do MR #
+                {numericMrIid || taskMrs[0]?.iid || taskMrs[0]?.id}
+              </h3>
+              <div className="h-96 rounded-lg overflow-hidden border bg-card">
+                <PipelineViewer
+                  mrIid={Number(numericMrIid || taskMrs[0]?.iid || taskMrs[0]?.id)}
+                  taskId={selectedTask.id}
+                  projectPath={selectedMr?.project_path || taskMrs[0]?.project_path}
+                />
               </div>
-            )}
-          </div>
+            </section>
+          )}
         </div>
       )}
     </div>

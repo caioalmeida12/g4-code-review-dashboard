@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Workspace list</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --canvas: #141414;
+    --canvas-ink: #8a8a8a;
+    --canvas-ink-strong: #ededed;
+    --canvas-panel: rgba(28, 28, 28, .92);
+    --canvas-line: rgba(255, 255, 255, .1);
+    --taste-ground: #ffffff;
+    --taste-ground-dark: #111111;
+    --taste-rail: #086f65;
+    --taste-rail-dark: #0c2721;
+    --taste-ink: #292d34;
+    --taste-ink-soft: #656f7d;
+    --taste-line: #e7e8e8;
+    --taste-accent: #18a193;
+    --taste-status-cr: #299764;
+    --taste-status-qa: #ed5f00;
+    --taste-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+    --taste-radius: 4px;
+    --taste-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · WORKSPACE LIST
+Source: source.png · 1844×912 dark task list
+Feels: dense and technical; white or near-black ground, a teal rail, solid status pills
+Rules:
+        - Ink #292d34 and #656f7d on #ffffff; dark #f0f0f0 and #8f969e on #111111.
+        - Body 13/20 at 400-500; labels 11/14 at 600, uppercase, tracking 0.03em.
+        - Titles 18/24 at 600 and -0.015em; ids set in JetBrains Mono at 11/16.
+        - Pills are 11px at weight 600, radius 4px, tracking 0.03em, with a 1.5px white ring.
+        - Hover changes colour only, in 120ms, easing 0.23/1/0.32/1; hairlines stay 1px.
+        - Teal rail is full height and about 1/16 of the width, lighter at the top.
+Swaps: none
+Avoid: weights above 600, drop shadows on the dark ground, colour outside status and the teal rail
+source.png is the reference: not committed, remove it before sharing.
+-->
+
+<template id="source" data-name="Source · workspace task list (dark)" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground-dark); color: #f0f0f0; font-family: var(--taste-sans); }
+    .wrap { padding: 16px; }
+    img { display: block; width: 100%; height: auto; }
+    figcaption { margin-top: 10px; font: 400 12px/16px var(--taste-sans); color: #8f969e; }
+  </style>
+  <figure class="wrap">
+    <img class="ref" src="source.png" alt="Dark workspace list, 1844 by 912">
+    <figcaption>1844×912 dark workspace list, kept beside the canvas for comparison.</figcaption>
+  </figure>
+</template>
+
+<template id="palette" data-name="Palette · light and dark grounds, teal rail and status pills" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 12px/16px var(--taste-sans); }
+    .wrap { padding: 24px; }
+    .label { font: 600 11px/14px var(--taste-sans); letter-spacing: 0.03em; text-transform: uppercase; color: var(--taste-ink-soft); margin: 0 0 8px; }
+    .label + .label { margin-top: 18px; }
+    .strip { display: flex; height: 72px; border-radius: var(--taste-radius); overflow: hidden; box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; margin-top: 16px; }
+    .keys b { display: block; font-weight: 600; }
+    .keys i { display: block; width: 16px; height: 16px; border-radius: var(--taste-radius); margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16); }
+    .role { color: var(--taste-ink-soft); }
+  </style>
+  <div class="wrap">
+    <p class="label">Light · 84.5% ground</p>
+    <div class="strip">
+      <div style="flex:845;background:#ffffff"></div>
+      <div style="flex:45;background:#f6f7f8"></div>
+      <div style="flex:15;background:#e7e8e8"></div>
+      <div style="flex:22;background:#292d34"></div>
+      <div style="flex:14;background:#656f7d"></div>
+      <div style="flex:18;background:#086f65"></div>
+      <div style="flex:8;background:#0b4c45"></div>
+      <div style="flex:8;background:#299764"></div>
+      <div style="flex:6;background:#ed5f00"></div>
+      <div style="flex:5;background:#0880ea"></div>
+      <div style="flex:5;background:#8d7266"></div>
+      <div style="flex:4;background:#646464"></div>
+      <div style="flex:3;background:#48b8a0"></div>
+      <div style="flex:2;background:#5a43d6"></div>
+    </div>
+    <p class="label">Dark · 85.2% ground</p>
+    <div class="strip">
+      <div style="flex:852;background:#111111"></div>
+      <div style="flex:36;background:#1a1d1e"></div>
+      <div style="flex:22;background:#212626"></div>
+      <div style="flex:12;background:#26282a"></div>
+      <div style="flex:16;background:#f0f0f0"></div>
+      <div style="flex:12;background:#8f969e"></div>
+      <div style="flex:14;background:#0c2721"></div>
+      <div style="flex:6;background:#0a211c"></div>
+      <div style="flex:8;background:#18a193"></div>
+      <div style="flex:6;background:#2c8c5e"></div>
+      <div style="flex:4;background:#c36522"></div>
+      <div style="flex:4;background:#1276e2"></div>
+      <div style="flex:4;background:#8d7266"></div>
+      <div style="flex:4;background:#5a5e63"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#ffffff"></i><b>#ffffff</b><div class="role">ground · page, 84.5%</div></div>
+      <div><i style="background:#f6f7f8"></i><b>#f6f7f8</b><div class="role">surface · side list</div></div>
+      <div><i style="background:#e7e8e8"></i><b>#e7e8e8</b><div class="role">hairline · light rows</div></div>
+      <div><i style="background:#292d34"></i><b>#292d34</b><div class="role">ink · titles</div></div>
+      <div><i style="background:#656f7d"></i><b>#656f7d</b><div class="role">ink soft · meta</div></div>
+      <div><i style="background:#086f65"></i><b>#086f65</b><div class="role">rail · light primary</div></div>
+      <div><i style="background:#0b4c45"></i><b>#0b4c45</b><div class="role">rail · bottom</div></div>
+      <div><i style="background:#299764"></i><b>#299764</b><div class="role">status · review, light</div></div>
+      <div><i style="background:#ed5f00"></i><b>#ed5f00</b><div class="role">status · qa, light</div></div>
+      <div><i style="background:#0880ea"></i><b>#0880ea</b><div class="role">status · running, light</div></div>
+      <div><i style="background:#8d7266"></i><b>#8d7266</b><div class="role">status · fix (cu-brown700)</div></div>
+      <div><i style="background:#111111"></i><b>#111111</b><div class="role">ground · dark, 85.2%</div></div>
+      <div><i style="background:#1a1d1e"></i><b>#1a1d1e</b><div class="role">surface · dark list</div></div>
+      <div><i style="background:#212626"></i><b>#212626</b><div class="role">surface · raised</div></div>
+      <div><i style="background:#f0f0f0"></i><b>#f0f0f0</b><div class="role">ink · dark titles</div></div>
+      <div><i style="background:#8f969e"></i><b>#8f969e</b><div class="role">ink soft · dark meta</div></div>
+      <div><i style="background:#0c2721"></i><b>#0c2721</b><div class="role">rail · dark top</div></div>
+      <div><i style="background:#18a193"></i><b>#18a193</b><div class="role">accent · dark primary</div></div>
+      <div><i style="background:#2c8c5e"></i><b>#2c8c5e</b><div class="role">status · review, dark</div></div>
+      <div><i style="background:#c36522"></i><b>#c36522</b><div class="role">status · qa, dark</div></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · Inter and JetBrains Mono" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .card { padding: 28px 28px 8px; }
+    .card + .card { border-top: 1px solid var(--taste-line); padding-top: 22px; }
+    .aa { font-size: 88px; line-height: .82; letter-spacing: -0.04em; font-weight: 500; }
+    .mono .aa { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 400; letter-spacing: -0.06em; }
+    .set { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--taste-ink-soft); }
+    .mono .set { font-family: "JetBrains Mono", ui-monospace, monospace; }
+    .weights { margin-top: 16px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--taste-line); font-size: 20px; line-height: 26px; }
+    .weights span { font: 400 12px/16px var(--taste-sans); color: var(--taste-ink-soft); }
+    .mono .weights div { font-family: "JetBrains Mono", ui-monospace, monospace; }
+    .name { padding: 12px 0 20px; font-size: 13px; line-height: 18px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="card">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="weights">
+      <div style="font-weight:600">Hold the gate <span>600 · titles, labels</span></div>
+      <div style="font-weight:500">Hold the gate <span>500 · row titles</span></div>
+      <div style="font-weight:400">Hold the gate <span>400 · body, meta</span></div>
+    </div>
+    <div class="name">Inter · no swap</div>
+  </div>
+  <div class="card mono">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="weights">
+      <div style="font-weight:500">CR-2041 <span>500 · emphasised ids</span></div>
+      <div style="font-weight:400">CR-2041 <span>400 · ids and branches</span></div>
+    </div>
+    <div class="name">JetBrains Mono · no swap</div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · workspace hierarchy" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) 210px; align-items: baseline; gap: 20px; padding: 14px 28px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 24px; }
+    .row:last-child { padding-bottom: 24px; }
+    .label { font-size: 12px; line-height: 16px; color: var(--taste-ink-soft); }
+    .dark { background: var(--taste-ground-dark); color: #f0f0f0; }
+    .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  </style>
+  <div class="row"><span style="font: 600 18px/24px var(--taste-sans); letter-spacing: -0.015em">Hold the gate until green</span><span class="label">title · 600 · 18/24 · -0.015em</span></div>
+  <div class="row"><span style="font: 500 13px/20px var(--taste-sans)">Three files still need a second look.</span><span class="label">body · 500 · 13/20 · 0</span></div>
+  <div class="row"><span style="font: 400 13px/20px var(--taste-sans); color: var(--taste-ink-soft)">Notes stay beside the work, not above it.</span><span class="label">body · 400 · 13/20 · 0</span></div>
+  <div class="row"><span style="font: 600 11px/14px var(--taste-sans); letter-spacing: 0.03em; text-transform: uppercase">In review</span><span class="label">section · 600 · 11/14 · 0.03em</span></div>
+  <div class="row"><span class="mono" style="font: 400 11px/16px 'JetBrains Mono', ui-monospace, monospace; color: var(--taste-ink-soft)">CR-2041</span><span class="label">id · 400 · 11/16 · 0</span></div>
+  <div class="row dark"><span style="font: 500 13px/20px var(--taste-sans)">Same size, set on the dark ground.</span><span class="label" style="color:#8f969e">body · 500 · 13/20 · dark ink</span></div>
+</template>
+
+<template id="signature" data-name="Signature · teal rail, grouped status list and solid pills (light & dark)" data-w="960">
+  <style>
+    :host { display: block; background: var(--taste-ground-dark); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; }
+    .pane { display: grid; grid-template-columns: 52px 1fr; }
+    .light { background: var(--taste-ground); color: var(--taste-ink); }
+    .dark { background: var(--taste-ground-dark); color: #f0f0f0; }
+    .rail { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 16px; background: linear-gradient(var(--taste-rail), #0b4c45); }
+    .dark .rail { background: linear-gradient(var(--taste-rail-dark), #0a211c); }
+    .mark { width: 16px; height: 16px; border-radius: var(--taste-radius); background: rgba(255, 255, 255, .88); }
+    .mark.line { background: transparent; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .72); }
+    .list { padding: 16px 18px 18px; }
+    .kicker { margin: 0 0 8px; font: 600 11px/14px var(--taste-sans); letter-spacing: 0.03em; text-transform: uppercase; color: var(--taste-status-cr); }
+    .dark .kicker { color: #1276e2; }
+    .row { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 9px 0; border-top: 1px solid var(--taste-line); }
+    .dark .row { border-top-color: rgba(255, 255, 255, .08); }
+    .id { font: 400 11px/16px "JetBrains Mono", ui-monospace, monospace; color: var(--taste-ink-soft); }
+    .dark .id { color: #8f969e; }
+    .name { font: 500 13px/20px var(--taste-sans); }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: var(--taste-radius); color: #fff; font: 600 11px/14px var(--taste-sans); letter-spacing: 0.03em; text-transform: uppercase; }
+    .pill s { width: 8px; height: 8px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px #fff; text-decoration: none; }
+    .cr { background: var(--taste-status-cr); }
+    .qa { background: var(--taste-status-qa); }
+    .run { background: #1276e2; }
+    .merge { background: #5a5e63; }
+  </style>
+  <div class="pair">
+    <section class="pane light">
+      <div class="rail" aria-hidden="true"><span class="mark"></span><span class="mark line"></span><span class="mark line"></span></div>
+      <div class="list">
+        <p class="kicker">In review</p>
+        <div class="row"><span class="id">CR-4410</span><span class="name">Raise the pool size</span><span class="pill cr"><s></s>Code review</span></div>
+        <div class="row"><span class="id">CR-4418</span><span class="name">Clear the stale lock</span><span class="pill qa"><s></s>Homologação</span></div>
+      </div>
+    </section>
+    <section class="pane dark">
+      <div class="rail" aria-hidden="true"><span class="mark"></span><span class="mark line"></span><span class="mark line"></span></div>
+      <div class="list">
+        <p class="kicker">In progress</p>
+        <div class="row"><span class="id">CR-4482</span><span class="name">Page the on-call</span><span class="pill run"><s></s>Em andamento</span></div>
+        <div class="row"><span class="id">CR-4511</span><span class="name">Archive the old branch</span><span class="pill merge"><s></s>Aguardando</span></div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<template id="pills" data-name="Component · status pills and tag chips" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .band { padding: 20px 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .dark { background: var(--taste-ground-dark); }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: var(--taste-radius); color: #fff; font: 600 11px/14px var(--taste-sans); letter-spacing: 0.03em; text-transform: uppercase; }
+    .pill s { width: 8px; height: 8px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px #fff; flex: none; text-decoration: none; }
+    .tag { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: var(--taste-radius); background: #f6f7f8; color: var(--taste-ink-soft); font: 500 11px/14px var(--taste-sans); box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .dark .tag { background: #212626; color: #8f969e; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+  </style>
+  <div class="band">
+    <span class="pill" style="background:#299764"><s></s>Code review</span>
+    <span class="pill" style="background:#ed5f00"><s></s>Em homologação QA</span>
+    <span class="pill" style="background:#0880ea"><s></s>Em andamento</span>
+    <span class="pill" style="background:#8d7266"><s></s>Pendência</span>
+    <span class="pill" style="background:#646464"><s></s>Aguardando merge</span>
+    <span class="pill" style="background:#48b8a0"><s></s>A fazer</span>
+    <span class="pill" style="background:#5a43d6"><s></s>Backlog</span>
+    <span class="tag">api</span>
+    <span class="tag">queue</span>
+    <span class="tag">docs</span>
+  </div>
+  <div class="band dark">
+    <span class="pill" style="background:#2c8c5e"><s></s>Code review</span>
+    <span class="pill" style="background:#c36522"><s></s>Em homologação QA</span>
+    <span class="pill" style="background:#1276e2"><s></s>Em andamento</span>
+    <span class="pill" style="background:#8d7266"><s></s>Pendência</span>
+    <span class="pill" style="background:#5a5e63"><s></s>Aguardando merge</span>
+    <span class="pill" style="background:#357063"><s></s>A fazer</span>
+    <span class="pill" style="background:#6956d1"><s></s>Backlog</span>
+    <span class="tag">api</span>
+    <span class="tag">queue</span>
+    <span class="tag">docs</span>
+  </div>
+</template>
+
+<template id="actions" data-name="Component · primary teal action, filter chips and tabs (rest, hover, press, focus)" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .grid { display: grid; grid-template-columns: 64px repeat(4, max-content); gap: 12px 14px; align-items: center; justify-content: start; padding: 24px; }
+    .cap { font: 400 12px/16px var(--taste-sans); color: var(--taste-ink-soft); }
+    button { font: 500 13px/20px var(--taste-sans); border: 0; border-radius: var(--taste-radius); padding: 6px 12px; cursor: pointer; background: transparent; color: var(--taste-ink); transition: background-color 120ms var(--taste-ease), color 120ms var(--taste-ease), transform 120ms var(--taste-ease); }
+    button:focus-visible, button.is-focus { outline: 2px solid var(--taste-rail); outline-offset: 2px; }
+    button:active, button.is-press { transform: translateY(1px); }
+    .go { background: var(--taste-rail); color: #fff; }
+    .go:hover, .go.is-hover, .go:active, .go.is-press { background: #0b4c45; }
+    .chip { box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .chip:hover, .chip.is-hover { background: #f6f7f8; }
+    .chip:active, .chip.is-press { background: var(--taste-line); }
+    .tab { color: var(--taste-ink-soft); border-radius: 4px 4px 0 0; }
+    .tab:hover, .tab.is-hover { color: var(--taste-ink); box-shadow: inset 0 -1px 0 var(--taste-ink); }
+    .tab:active, .tab.is-press { color: var(--taste-rail); }
+    .dark { background: var(--taste-ground-dark); color: #f0f0f0; }
+    .dark .cap { color: #8f969e; }
+    .dark button { color: #f0f0f0; }
+    .dark .go { background: var(--taste-accent); color: #071917; }
+    .dark .go:hover, .dark .go.is-hover { background: color-mix(in srgb, var(--taste-accent) 84%, white); }
+    .dark .go:active, .dark .go.is-press { background: color-mix(in srgb, var(--taste-accent) 84%, black); }
+    .dark .chip { color: #f0f0f0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+    .dark .chip:hover, .dark .chip.is-hover { background: #1a1d1e; }
+    .dark .chip:active, .dark .chip.is-press { background: #212626; }
+    .dark .tab { color: #8f969e; }
+    .dark .tab:hover, .dark .tab.is-hover { color: #f0f0f0; box-shadow: inset 0 -1px 0 #f0f0f0; }
+    .dark .tab:active, .dark .tab.is-press { color: var(--taste-accent); }
+    .dark button:focus-visible, .dark button.is-focus { outline-color: var(--taste-accent); }
+    @media (prefers-reduced-motion: reduce) {
+      button { transition: none; }
+      button:active, button.is-press { transform: none; }
+    }
+  </style>
+  <div class="grid">
+    <span class="cap">Action</span><span class="cap">rest</span><span class="cap">hover</span><span class="cap">press</span><span class="cap">focus</span>
+    <span></span>
+    <button class="go" type="button">Advance</button>
+    <button class="go is-hover" type="button">Advance</button>
+    <button class="go is-press" type="button">Advance</button>
+    <button class="go is-focus" type="button">Advance</button>
+    <span class="cap">Filter</span>
+    <button class="chip" type="button">Open</button>
+    <button class="chip is-hover" type="button">Open</button>
+    <button class="chip is-press" type="button">Open</button>
+    <button class="chip is-focus" type="button">Open</button>
+    <span class="cap">Tab</span>
+    <button class="tab" type="button">Queue</button>
+    <button class="tab is-hover" type="button">Queue</button>
+    <button class="tab is-press" type="button">Queue</button>
+    <button class="tab is-focus" type="button">Queue</button>
+  </div>
+  <div class="grid dark">
+    <span class="cap">Dark</span><span class="cap">rest</span><span class="cap">hover</span><span class="cap">press</span><span class="cap">focus</span>
+    <span></span>
+    <button class="go" type="button">Advance</button>
+    <button class="go is-hover" type="button">Advance</button>
+    <button class="go is-press" type="button">Advance</button>
+    <button class="go is-focus" type="button">Advance</button>
+    <span class="cap">Filter</span>
+    <button class="chip" type="button">Mine</button>
+    <button class="chip is-hover" type="button">Mine</button>
+    <button class="chip is-press" type="button">Mine</button>
+    <button class="chip is-focus" type="button">Mine</button>
+    <span class="cap">Tab</span>
+    <button class="tab" type="button">Checks</button>
+    <button class="tab is-hover" type="button">Checks</button>
+    <button class="tab is-press" type="button">Checks</button>
+    <button class="tab is-focus" type="button">Checks</button>
+  </div>
+</template>
+
+<template id="task-row" data-name="Component · task row on light and dark grounds" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { padding: 14px 20px 16px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .id { font: 400 11px/16px "JetBrains Mono", ui-monospace, monospace; color: var(--taste-ink-soft); }
+    .title { margin: 4px 0 0; font: 500 13px/20px var(--taste-sans); }
+    .meta { margin: 4px 0 0; font: 400 11px/16px var(--taste-sans); color: var(--taste-ink-soft); }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: var(--taste-radius); color: #fff; font: 600 11px/14px var(--taste-sans); letter-spacing: 0.03em; text-transform: uppercase; background: var(--taste-status-cr); }
+    .pill s { width: 8px; height: 8px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px #fff; text-decoration: none; }
+    .dark { background: var(--taste-ground-dark); color: #f0f0f0; }
+    .dark .id, .dark .meta { color: #8f969e; }
+    .dark .pill { background: #2c8c5e; }
+    .dark .row { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+  </style>
+  <article class="row">
+    <div class="top"><span class="id">CR-3180</span><span class="pill"><s></s>Code review</span></div>
+    <p class="title">Shorten the retry window</p>
+    <p class="meta">2 files · waiting on checks</p>
+  </article>
+  <article class="dark">
+    <div class="row">
+      <div class="top"><span class="id">CR-3188</span><span class="pill"><s></s>Code review</span></div>
+      <p class="title">Export the nightly queue</p>
+      <p class="meta">5 files · pipeline still running</p>
+    </div>
+  </article>
+</template>
+
+<template id="application" data-name="Application · Code Review queue and gate bar built from the taste" data-w="600">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .card { padding: 20px 20px 16px; }
+    h2 { margin: 0; font: 600 18px/24px var(--taste-sans); letter-spacing: -0.015em; }
+    .sub { margin: 4px 0 12px; font: 400 13px/20px var(--taste-sans); color: var(--taste-ink-soft); }
+    .meter { display: flex; gap: 4px; margin: 0 0 12px; }
+    .meter i { display: block; width: 36px; height: 4px; border-radius: var(--taste-radius); background: var(--taste-line); }
+    .meter i.on { background: var(--taste-status-cr); }
+    .row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--taste-line); }
+    .id { font: 400 11px/16px "JetBrains Mono", ui-monospace, monospace; color: var(--taste-ink-soft); }
+    .name { font: 500 13px/20px var(--taste-sans); }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: var(--taste-radius); color: #fff; font: 600 11px/14px var(--taste-sans); letter-spacing: 0.03em; text-transform: uppercase; }
+    .pill s { width: 8px; height: 8px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px #fff; text-decoration: none; }
+    .cr { background: var(--taste-status-cr); }
+    .run { background: #0880ea; }
+    footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; }
+    button { font: 500 13px/20px var(--taste-sans); border: 0; border-radius: var(--taste-radius); padding: 6px 12px; cursor: pointer; transition: background-color 120ms var(--taste-ease), color 120ms var(--taste-ease); }
+    button:hover { background: #f6f7f8; }
+    button:active { background: var(--taste-line); }
+    button:focus-visible { outline: 2px solid var(--taste-rail); outline-offset: 2px; }
+    .hold { background: transparent; color: var(--taste-ink); box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .go { background: var(--taste-rail); color: #fff; }
+    .go:hover { background: #0b4c45; }
+    .go:active { background: #0b4c45; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="card">
+    <h2>Open the gate</h2>
+    <p class="sub">2 of 3 checks still open</p>
+    <div class="meter" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    <div class="row"><span class="id">CR-3301</span><span class="name">Align the empty state</span><span class="pill cr"><s></s>Code review</span></div>
+    <div class="row"><span class="id">CR-3304</span><span class="name">Drop the unused flag</span><span class="pill run"><s></s>Em andamento</span></div>
+    <footer>
+      <button class="hold" type="button">Hold</button>
+      <button class="go" type="button">Advance when green</button>
+    </footer>
+  </div>
+</template>
+</body>
+</html>

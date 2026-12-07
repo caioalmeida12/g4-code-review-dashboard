@@ -17,6 +17,8 @@ describe('Header', () => {
       />,
     );
 
+    expect(screen.queryByText('Code Review Dashboard')).not.toBeInTheDocument();
+    expect(screen.getByTestId('theme-toggle')).toBeInTheDocument();
     expect(screen.queryByTestId('goto-activity-dashboard-btn')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('nav-activity'));
     expect(onChangePage).toHaveBeenCalledWith('activity');

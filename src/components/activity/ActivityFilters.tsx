@@ -1,4 +1,6 @@
 import React from 'react';
+import { Card } from '../ui/card';
+import { Input } from '../ui/input';
 import type { CrActionFilters, CrActionType } from '../../types/crAction';
 import { crActionLabel } from '../../utils/crActionStats';
 
@@ -16,14 +18,11 @@ export const ActivityFiltersBar: React.FC<ActivityFiltersProps> = ({
   availableActions,
 }) => {
   return (
-    <div
-      className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3"
-      data-testid="activity-filters"
-    >
-      <label className="flex items-center gap-2 text-xs text-slate-400">
+    <Card className="flex flex-wrap items-center gap-2 p-3" data-testid="activity-filters">
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
         Janela
         <select
-          className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
+          className="rounded-md border bg-card px-2 py-1.5 text-xs text-foreground"
           value={value.days || 7}
           onChange={(e) => onChange({ ...value, days: Number(e.target.value) })}
           data-testid="filter-days"
@@ -36,10 +35,10 @@ export const ActivityFiltersBar: React.FC<ActivityFiltersProps> = ({
         </select>
       </label>
 
-      <label className="flex items-center gap-2 text-xs text-slate-400">
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
         Ação
         <select
-          className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
+          className="rounded-md border bg-card px-2 py-1.5 text-xs text-foreground"
           value={value.action || ''}
           onChange={(e) =>
             onChange({ ...value, action: e.target.value as CrActionType | '' })
@@ -55,14 +54,14 @@ export const ActivityFiltersBar: React.FC<ActivityFiltersProps> = ({
         </select>
       </label>
 
-      <input
+      <Input
         type="search"
         placeholder="Buscar task, MR, detalhe…"
-        className="min-w-[220px] flex-1 rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
+        className="min-w-[220px] flex-1 h-8 text-xs"
         value={value.q || ''}
         onChange={(e) => onChange({ ...value, q: e.target.value })}
         data-testid="filter-q"
       />
-    </div>
+    </Card>
   );
 };

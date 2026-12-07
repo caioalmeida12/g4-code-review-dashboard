@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMRPipeline } from '../../hooks/entities/useMRs';
 import { useReturnToCorrectionForPipeline } from '../../hooks/entities/useCRActions';
 import type { PipelineJob, PipelineStatus } from '../../types/mr';
+import { classifyPipelineHealth, isNonBlockingPipelineJob } from '../../utils/pipelineJobPolicy';
 import {
   CheckCircle2,
   XCircle,
@@ -46,10 +47,10 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
   if (isLoading || (!pipeline && !isError)) {
     return (
       <div
-        className="h-full flex flex-col items-center justify-center p-8 text-slate-400 gap-3"
+        className="h-full flex flex-col items-center justify-center p-8 text-muted-foreground gap-3"
         data-testid="pipeline-loading"
       >
-        <Clock className="w-8 h-8 animate-spin text-blue-400" />
+        <Clock className="w-8 h-8 animate-spin text-primary" />
         <span className="text-xs font-medium">Carregando informações da Pipeline do MR #{mrIid}...</span>
       </div>
     );
@@ -58,20 +59,20 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
   if (isError || !pipeline) {
     return (
       <div
-        className="h-full flex flex-col items-center justify-center p-8 text-center bg-slate-900 border border-slate-800 rounded-lg text-rose-400 gap-3"
+        className="h-full flex flex-col items-center justify-center p-8 text-center bg-card border rounded-lg text-rose-400 gap-3"
         data-testid="pipeline-error"
       >
         <XCircle className="w-8 h-8 text-rose-500" />
         <div>
           <p className="text-sm font-semibold">Falha ao carregar a Pipeline do MR #{mrIid}</p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-muted-foreground mt-1">
             Não foi possível recuperar o estado dos estágios e jobs do GitLab.
           </p>
         </div>
         <button
           type="button"
           onClick={() => refetch()}
-          className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition-colors"
+          className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-muted hover:bg-accent text-foreground rounded border transition-colors"
         >
           <RotateCw className="w-3.5 h-3.5" /> Tentar Novamente
         </button>
@@ -96,6 +97,9 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
   });
 
   const failedJobs = (pipeline.jobs || []).filter((j) => j.status === 'failed');
+  const warningJobs = failedJobs.filter((job) => isNonBlockingPipelineJob(job.name));
+  const realFailedJobs = failedJobs.filter((job) => !isNonBlockingPipelineJob(job.name));
+  const pipelineHealth = classifyPipelineHealth(pipeline.status, pipeline.jobs);
   const runningJobs = (pipeline.jobs || []).filter((j) => j.status === 'running');
   const successJobs = (pipeline.jobs || []).filter((j) => j.status === 'success');
   const totalJobs = (pipeline.jobs || []).length;
@@ -131,34 +135,41 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
       case 'canceled':
       case 'skipped':
         return {
-          bg: 'bg-slate-800 text-slate-400 border-slate-700',
-          icon: <Slash className="w-4 h-4 text-slate-500" />,
+          bg: 'bg-muted text-muted-foreground border-border',
+          icon: <Slash className="w-4 h-4 text-muted-foreground" />,
           label: status === 'canceled' ? 'Cancelado' : 'Ignorado',
         };
       case 'manual':
         return {
-          bg: 'bg-blue-950/80 text-blue-300 border-blue-600/50',
-          icon: <PlayCircle className="w-4 h-4 text-blue-400" />,
+          bg: 'bg-primary/15 text-blue-600 dark:text-blue-400 border-primary/40',
+          icon: <PlayCircle className="w-4 h-4 text-primary" />,
           label: 'Manual',
         };
       default:
         return {
-          bg: 'bg-slate-800 text-slate-300 border-slate-700',
-          icon: <Activity className="w-4 h-4 text-slate-400" />,
+          bg: 'bg-muted text-foreground border-border',
+          icon: <Activity className="w-4 h-4 text-muted-foreground" />,
           label: status,
         };
     }
   };
 
-  const globalBadge = getStatusBadge(pipeline.status);
+  const globalBadge =
+    pipelineHealth === 'warning'
+      ? {
+          bg: 'bg-amber-950/80 text-amber-200 border-amber-600/50',
+          icon: <AlertTriangle className="w-4 h-4 text-amber-400" />,
+          label: 'Aviso',
+        }
+      : getStatusBadge(pipeline.status);
 
   return (
     <div
-      className="h-full flex flex-col bg-slate-900 border border-slate-800 rounded-lg overflow-hidden"
+      className="h-full flex flex-col bg-card border rounded-lg overflow-hidden"
       data-testid="pipeline-viewer"
     >
       {/* Header Bar */}
-      <div className="p-4 border-b border-slate-800 bg-slate-950/50 flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 border-b border bg-muted/50 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div
             className={`flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border ${globalBadge.bg}`}
@@ -168,21 +179,21 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
             <span>{globalBadge.label}</span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-mono text-slate-300">
-            <span className="text-slate-500">Pipeline</span>
-            <span className="font-bold text-blue-400">#{pipeline.id}</span>
+          <div className="flex items-center gap-2 text-xs font-mono text-foreground">
+            <span className="text-muted-foreground">Pipeline</span>
+            <span className="font-bold text-primary">#{pipeline.id}</span>
           </div>
 
           {pipeline.ref && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/60 font-mono">
-              <GitBranch className="w-3.5 h-3.5 text-slate-500" />
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/80 px-2 py-0.5 rounded border/60 font-mono">
+              <GitBranch className="w-3.5 h-3.5 text-muted-foreground" />
               <span>{pipeline.ref}</span>
             </div>
           )}
 
           {pipeline.sha && (
-            <div className="flex items-center gap-1 text-xs text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/60 font-mono">
-              <GitCommit className="w-3.5 h-3.5 text-slate-500" />
+            <div className="flex items-center gap-1 text-xs text-muted-foreground bg-muted/80 px-2 py-0.5 rounded border/60 font-mono">
+              <GitCommit className="w-3.5 h-3.5 text-muted-foreground" />
               <span>{pipeline.sha.slice(0, 8)}</span>
             </div>
           )}
@@ -190,8 +201,8 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
 
         <div className="flex items-center gap-2">
           {pipeline.user && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 mr-2">
-              <User className="w-3.5 h-3.5 text-slate-500" />
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-2">
+              <User className="w-3.5 h-3.5 text-muted-foreground" />
               <span>{pipeline.user.name || pipeline.user.username}</span>
             </div>
           )}
@@ -199,7 +210,7 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
           <button
             type="button"
             onClick={() => refetch()}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded border border-slate-700 transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs text-foreground hover:text-foreground bg-muted hover:bg-accent px-2.5 py-1 rounded-md border transition-colors"
             title="Atualizar dados da Pipeline"
             data-testid="refresh-pipeline-btn"
           >
@@ -212,7 +223,7 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
               href={pipeline.web_url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded border border-slate-700 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs text-foreground hover:text-foreground bg-muted hover:bg-accent px-2.5 py-1 rounded-md border transition-colors"
             >
               <span>Abrir no GitLab</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -222,13 +233,25 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
       </div>
 
       {/* Failure Warning Banner */}
-      {pipeline.status === 'failed' && failedJobs.length > 0 && (
+      {pipelineHealth === 'warning' && warningJobs.length > 0 && (
+        <div
+          className="bg-amber-950/40 border-b border-amber-900/60 p-3 px-4 flex items-center gap-2 text-xs text-amber-200"
+          data-testid="pipeline-warning-banner"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>
+            <strong>Aviso:</strong> {warningJobs.map((job) => job.name).join(', ')} não bloqueia o CR e não devolve a tarefa.
+          </span>
+        </div>
+      )}
+
+      {pipeline.status === 'failed' && realFailedJobs.length > 0 && (
         <div className="bg-rose-950/40 border-b border-rose-900/60 p-3 px-4 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-300">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
             <span>
-              <strong>Atenção:</strong> A pipeline falhou em {failedJobs.length} {failedJobs.length === 1 ? 'job' : 'jobs'}:{' '}
-              <strong className="underline">{failedJobs.map((j) => j.name).join(', ')}</strong>
+              <strong>Atenção:</strong> A pipeline falhou em {realFailedJobs.length} {realFailedJobs.length === 1 ? 'job' : 'jobs'}:{' '}
+              <strong className="underline">{realFailedJobs.map((j) => j.name).join(', ')}</strong>
             </span>
           </div>
 
@@ -264,30 +287,31 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
       )}
 
       {/* Pipeline Summary Bar */}
-      <div className="px-4 py-2 bg-slate-950/20 border-b border-slate-800/60 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+      <div className="px-4 py-2 bg-muted/20 border-b border/60 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <div className="flex items-center gap-4">
-          <span className="flex items-center gap-1 text-slate-300 font-medium">
-            <Layers className="w-3.5 h-3.5 text-slate-500" />
+          <span className="flex items-center gap-1 text-foreground font-medium">
+            <Layers className="w-3.5 h-3.5 text-muted-foreground" />
             <span>Estágios: {stageOrder.length}</span>
           </span>
-          <span>Jobs Totais: <strong className="text-slate-200">{totalJobs}</strong></span>
+          <span>Jobs Totais: <strong className="text-foreground">{totalJobs}</strong></span>
           <span className="text-emerald-400">Passou: {successJobs.length}</span>
-          {failedJobs.length > 0 && <span className="text-rose-400 font-bold">Falhou: {failedJobs.length}</span>}
+          {realFailedJobs.length > 0 && <span className="text-rose-400 font-bold">Falhou: {realFailedJobs.length}</span>}
+          {warningJobs.length > 0 && <span className="text-amber-400 font-bold">Aviso: {warningJobs.length}</span>}
           {runningJobs.length > 0 && <span className="text-amber-400">Em Execução: {runningJobs.length}</span>}
         </div>
 
         {pipeline.duration && (
-          <div className="flex items-center gap-1.5 text-slate-400 font-mono">
-            <Clock className="w-3.5 h-3.5 text-slate-500" />
+          <div className="flex items-center gap-1.5 text-muted-foreground font-mono">
+            <Clock className="w-3.5 h-3.5 text-muted-foreground" />
             <span>Duração total: <strong>{formatDuration(pipeline.duration)}</strong></span>
           </div>
         )}
       </div>
 
       {/* Pipeline Stage Flow Graph Area */}
-      <div className="flex-1 overflow-x-auto overflow-y-auto p-5 bg-slate-950/40">
+      <div className="flex-1 overflow-x-auto overflow-y-auto p-5 bg-muted/40">
         {stageOrder.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-xs text-slate-500 italic">
+          <div className="h-full flex items-center justify-center text-xs text-muted-foreground italic">
             Nenhum job registrado para esta pipeline.
           </div>
         ) : (
@@ -295,7 +319,12 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
             {stageOrder.map((stageName, idx) => {
               const jobs = stagesMap[stageName];
               const isLastStage = idx === stageOrder.length - 1;
-              const hasFailedJob = jobs.some((j) => j.status === 'failed');
+              const hasFailedJob = jobs.some(
+                (j) => j.status === 'failed' && !isNonBlockingPipelineJob(j.name),
+              );
+              const hasWarningJob = jobs.some(
+                (j) => j.status === 'failed' && isNonBlockingPipelineJob(j.name),
+              );
               const hasRunningJob = jobs.some((j) => j.status === 'running');
               const allSuccess = jobs.every((j) => j.status === 'success');
 
@@ -303,24 +332,26 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                 <React.Fragment key={stageName}>
                   {/* Stage Column Card */}
                   <div
-                    className={`w-64 shrink-0 rounded-lg border bg-slate-900/90 shadow-lg overflow-hidden transition-all ${
+                    className={`w-64 shrink-0 rounded-lg border bg-card/90 shadow-lg overflow-hidden transition-colors duration-150 ease ${
                       hasFailedJob
                         ? 'border-rose-800/80 shadow-rose-950/20'
+                        : hasWarningJob
+                        ? 'border-amber-700/80 shadow-amber-950/20'
                         : hasRunningJob
                         ? 'border-amber-800/80 shadow-amber-950/20'
                         : allSuccess
                         ? 'border-emerald-800/50 shadow-emerald-950/10'
-                        : 'border-slate-800'
+                        : 'border'
                     }`}
                     data-testid={`stage-card-${stageName}`}
                   >
                     {/* Stage Header */}
-                    <div className="p-3 bg-slate-950/60 border-b border-slate-800/80 flex items-center justify-between">
+                    <div className="p-3 bg-muted/60 border-b border/80 flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-xs text-slate-200 capitalize tracking-wide">
+                        <span className="font-semibold text-xs text-foreground capitalize tracking-wide">
                           {stageName}
                         </span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
                           {jobs.length} {jobs.length === 1 ? 'job' : 'jobs'}
                         </span>
                       </div>
@@ -328,6 +359,10 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                       {hasFailedJob ? (
                         <span title="Estágio com falha">
                           <XCircle className="w-4 h-4 text-rose-400" />
+                        </span>
+                      ) : hasWarningJob ? (
+                        <span title="Aviso — não devolve a tarefa">
+                          <AlertTriangle className="w-4 h-4 text-amber-400" />
                         </span>
                       ) : hasRunningJob ? (
                         <span title="Estágio em execução">
@@ -343,20 +378,29 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                     {/* Jobs List */}
                     <div className="p-2 space-y-2">
                       {jobs.map((job) => {
-                        const jobBadge = getStatusBadge(job.status);
+                        const warningJob = job.status === 'failed' && isNonBlockingPipelineJob(job.name);
+                        const jobBadge = warningJob
+                          ? {
+                              bg: 'bg-amber-950/80 text-amber-200 border-amber-600/50',
+                              icon: <AlertTriangle className="w-4 h-4 text-amber-400" />,
+                              label: 'Aviso',
+                            }
+                          : getStatusBadge(job.status);
                         const durationText = formatDuration(job.duration);
 
                         return (
                           <div
                             key={job.id}
-                            className={`p-2.5 rounded-md border transition-all text-xs flex items-center justify-between gap-2 ${
-                              job.status === 'failed'
+                            className={`p-2.5 rounded-md border transition-colors duration-150 ease text-xs flex items-center justify-between gap-2 ${
+                              warningJob
+                                ? 'bg-amber-950/30 border-amber-800/60 text-amber-200'
+                                : job.status === 'failed'
                                 ? 'bg-rose-950/30 border-rose-800/60 text-rose-200'
                                 : job.status === 'running'
-                                ? 'bg-amber-950/30 border-amber-800/60 text-amber-200 animate-pulse'
+                                ? 'bg-amber-950/30 border-amber-800/60 text-amber-200'
                                 : job.status === 'success'
-                                ? 'bg-slate-950/40 border-slate-800/80 text-slate-300 hover:border-slate-700'
-                                : 'bg-slate-950/20 border-slate-800/40 text-slate-400'
+                                ? 'bg-muted/40 border/80 text-foreground hover:border'
+                                : 'bg-muted/20 border/40 text-muted-foreground'
                             }`}
                             data-testid={`job-item-${job.id}`}
                           >
@@ -369,7 +413,7 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
 
                             <div className="flex items-center gap-1.5 shrink-0">
                               {durationText && (
-                                <span className="text-[10px] font-mono text-slate-400 bg-slate-950/60 px-1.5 py-0.5 rounded border border-slate-800/60">
+                                <span className="text-[10px] font-mono text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded border/60">
                                   {durationText}
                                 </span>
                               )}
@@ -378,7 +422,7 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                                   href={job.web_url}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="text-slate-400 hover:text-slate-100 transition-colors p-0.5"
+                                  className="text-muted-foreground hover:text-foreground transition-colors p-0.5"
                                   title="Ver log do Job no GitLab"
                                 >
                                   <ExternalLink className="w-3 h-3" />
@@ -393,9 +437,9 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
 
                   {/* Visual Arrow Connector between stages */}
                   {!isLastStage && (
-                    <div className="self-center flex items-center justify-center text-slate-700 py-8 px-1">
-                      <div className="w-6 h-0.5 bg-slate-800 relative flex items-center justify-end">
-                        <div className="w-0 h-0 border-y-4 border-y-transparent border-l-[6px] border-l-slate-600"></div>
+                    <div className="self-center flex items-center justify-center text-muted-foreground/50 py-8 px-1">
+                      <div className="w-6 h-0.5 bg-muted relative flex items-center justify-end">
+                        <div className="w-0 h-0 border-y-4 border-y-transparent border-l-[6px] border-l-muted-foreground"></div>
                       </div>
                     </div>
                   )}
