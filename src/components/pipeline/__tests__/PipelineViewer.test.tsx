@@ -121,4 +121,34 @@ describe('PipelineViewer Component', () => {
     expect(screen.getByTestId('pipeline-warning-banner')).toHaveTextContent('clickup-on-pipeline-fail');
     expect(screen.queryByTestId('pipeline-return-to-correction-btn')).not.toBeInTheDocument();
   });
+
+  it('exibe alerta de falha de infra/CI com botão Reexecutar quando o trace indica erro de autenticação', async () => {
+    server.use(
+      http.get('*/api/gitlab/jobs/:jobId/trace', () =>
+        HttpResponse.json({
+          jobId: 12,
+          isInfraError: true,
+          category: 'auth',
+          label: 'Autenticação / Token CI',
+          summary: 'Falha de autenticação ou token expirado/sem permissão no runner. (job: install-deps)',
+          snippet: "fatal: Authentication failed for 'https://git.g4flex.com.br:8081/desenvolvimento/flex-telemetry-tools.git/'",
+        }),
+      ),
+    );
+
+    const Wrapper = createTestWrapper();
+    render(
+      <PipelineViewer mrIid={102} taskId="task-2" projectPath="desenvolvimento/flex-case-front-end" />,
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pipeline-infra-banner')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('pipeline-infra-banner')).toHaveTextContent(/Autenticação \/ Token CI/i);
+    expect(screen.getByTestId('pipeline-infra-snippet')).toHaveTextContent(/Authentication failed/i);
+    expect(screen.getByTestId('pipeline-retry-infra-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('pipeline-return-to-correction-btn')).toHaveTextContent(/Retornar mesmo assim/i);
+  });
 });

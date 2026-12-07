@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useMRPipeline } from '../../hooks/entities/useMRs';
-import { useReturnToCorrectionForPipeline } from '../../hooks/entities/useCRActions';
+import {
+  useReturnToCorrectionForPipeline,
+  useRetryMRPipeline,
+} from '../../hooks/entities/useCRActions';
 import type { PipelineJob, PipelineStatus } from '../../types/mr';
 import {
   buildPipelineReturnPayload,
   classifyPipelineHealth,
   isNonBlockingPipelineJob,
+  type JobTraceDiagnosis,
 } from '../../utils/pipelineJobPolicy';
 import {
   CheckCircle2,
@@ -34,9 +39,39 @@ interface PipelineViewerProps {
 export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPath, taskId }) => {
   const { pipeline, isLoading, isError, refetch } = useMRPipeline(mrIid, projectPath);
   const returnToCorrectionMutation = useReturnToCorrectionForPipeline();
+  const retryPipelineMutation = useRetryMRPipeline();
   const [returnSuccessMsg, setReturnSuccessMsg] = useState<string | null>(null);
+  const [retryMsg, setRetryMsg] = useState<string | null>(null);
+
+  const firstRealFailedJob = (pipeline?.jobs || []).find(
+    (j) => j.status === 'failed' && !isNonBlockingPipelineJob(j.name),
+  );
+
+  const { data: traceDiagnosis } = useQuery<JobTraceDiagnosis>({
+    queryKey: ['gitlab-job-trace', firstRealFailedJob?.id, projectPath || ''],
+    enabled: Boolean(pipeline?.status === 'failed' && firstRealFailedJob?.id),
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (projectPath) params.set('projectPath', projectPath);
+      if (firstRealFailedJob?.name) params.set('jobName', firstRealFailedJob.name);
+      const res = await fetch(`/api/gitlab/jobs/${firstRealFailedJob!.id}/trace?${params.toString()}`);
+      if (!res.ok) return { isInfraError: false };
+      return res.json();
+    },
+  });
 
   const returnPayload = buildPipelineReturnPayload(projectPath);
+
+  const handleRetryPipeline = async () => {
+    try {
+      await retryPipelineMutation.mutateAsync({ mrIid, projectPath });
+      setRetryMsg('Nova execução da pipeline solicitada no GitLab.');
+      setTimeout(() => setRetryMsg(null), 5000);
+      void refetch();
+    } catch (_) {}
+  };
 
   const handleReturnToCorrection = async () => {
     if (!taskId) return;
@@ -255,7 +290,66 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
         </div>
       )}
 
-      {pipeline.status === 'failed' && realFailedJobs.length > 0 && (
+      {pipeline.status === 'failed' && realFailedJobs.length > 0 && traceDiagnosis?.isInfraError ? (
+        <div
+          className="bg-amber-50 border-b border-amber-200 text-amber-950 dark:bg-amber-950/50 dark:border-amber-800/70 dark:text-amber-100 p-3 px-4 space-y-2 text-xs"
+          data-testid="pipeline-infra-banner"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  Provável falha de infra/CI ({traceDiagnosis.label || 'Runner'}) — não parece ser erro do dev
+                </p>
+                <p className="text-amber-900/90 dark:text-amber-200/90 mt-0.5">
+                  {traceDiagnosis.summary}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleRetryPipeline}
+                disabled={retryPipelineMutation.isPending}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-primary hover:bg-primary/90 text-primary-foreground rounded text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap"
+                data-testid="pipeline-retry-infra-btn"
+              >
+                {retryPipelineMutation.isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RotateCw className="w-3.5 h-3.5" />
+                )}
+                <span>Reexecutar pipeline</span>
+              </button>
+
+              {taskId && (
+                <button
+                  type="button"
+                  onClick={handleReturnToCorrection}
+                  disabled={returnToCorrectionMutation.isPending}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-background hover:bg-muted text-foreground border rounded text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+                  title="A falha parece ser de infra/CI; use apenas se confirmar que o dev precisa agir"
+                  data-testid="pipeline-return-to-correction-btn"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Retornar mesmo assim</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {traceDiagnosis.snippet && (
+            <pre
+              className="rounded border border-amber-200/80 dark:border-amber-800/60 bg-background/80 p-2 text-[11px] font-mono text-foreground/90 whitespace-pre-wrap break-all overflow-x-auto"
+              data-testid="pipeline-infra-snippet"
+            >
+              {traceDiagnosis.snippet}
+            </pre>
+          )}
+        </div>
+      ) : pipeline.status === 'failed' && realFailedJobs.length > 0 ? (
         <div className="bg-rose-50 border-b border-rose-200 text-rose-950 dark:bg-rose-950/50 dark:border-rose-900/70 dark:text-rose-100 p-3 px-4 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-destructive shrink-0" />
@@ -286,6 +380,13 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
               )}
             </button>
           )}
+        </div>
+      ) : null}
+
+      {retryMsg && (
+        <div className="bg-emerald-50 border-b border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-800/80 dark:text-emerald-200 p-2.5 px-4 text-xs flex items-center gap-2 font-medium">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>{retryMsg}</span>
         </div>
       )}
 

@@ -11,7 +11,11 @@ import {
 } from '../utils/clickupComments.js';
 import { buildAppChangeStats } from '../utils/monorepoAppStats.js';
 import { allowedTargetsFromRules } from '../utils/branchMapMatch.js';
-import { classifyPipelineHealth, pipelineCountsAsSuccess } from '../utils/pipelineJobPolicy.js';
+import {
+  classifyJobTraceInfraError,
+  classifyPipelineHealth,
+  pipelineCountsAsSuccess,
+} from '../utils/pipelineJobPolicy.js';
 import {
   isBranchMapRule,
   loadBranchMap,
@@ -1391,6 +1395,31 @@ export function crDevServerPlugin(): PluginOption {
                 totals,
               }),
             );
+          }
+
+          // 3.1b. GitLab Job Trace Diagnosis Endpoint (detecta falhas de infra/CI vs código)
+          if (req.method === 'GET' && pathname.match(/^\/api\/gitlab\/jobs\/\d+\/trace$/)) {
+            const jobId = pathname.split('/')[4];
+            const projectPathParam = reqUrl.searchParams.get('projectPath') || DEFAULT_PROJECT_PATH;
+            const jobName = reqUrl.searchParams.get('jobName') || undefined;
+            const projectPath = encodeURIComponent(projectPathParam);
+
+            try {
+              const rawTrace = await gitlabRequest(
+                `/projects/${projectPath}/jobs/${jobId}/trace`,
+                'GET',
+                null,
+                5000,
+              );
+              const traceText = typeof rawTrace === 'string' ? rawTrace : '';
+              const tail = traceText.length > 12000 ? traceText.slice(-12000) : traceText;
+              const diagnosis = classifyJobTraceInfraError(tail, jobName);
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ jobId: Number(jobId), ...diagnosis }));
+            } catch (_) {
+              res.setHeader('Content-Type', 'application/json');
+              return res.end(JSON.stringify({ jobId: Number(jobId), isInfraError: false }));
+            }
           }
 
           // 3.1. GitLab MR Pipeline Endpoint

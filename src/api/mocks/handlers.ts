@@ -125,6 +125,13 @@ export const handlers = [
     return HttpResponse.json(diffs);
   }),
 
+  http.get('*/api/gitlab/jobs/:jobId/trace', ({ params }) => {
+    return HttpResponse.json({
+      jobId: Number(params.jobId),
+      isInfraError: false,
+    });
+  }),
+
   http.get('*/api/gitlab/mrs/:mrIid/pipeline', ({ params }) => {
     const mrIid = Number(params.mrIid);
     const pipeline = mockMRPipelines[mrIid];
