@@ -2,7 +2,11 @@ import React, { useState } from 'react';
 import { useMRPipeline } from '../../hooks/entities/useMRs';
 import { useReturnToCorrectionForPipeline } from '../../hooks/entities/useCRActions';
 import type { PipelineJob, PipelineStatus } from '../../types/mr';
-import { classifyPipelineHealth, isNonBlockingPipelineJob } from '../../utils/pipelineJobPolicy';
+import {
+  buildPipelineReturnPayload,
+  classifyPipelineHealth,
+  isNonBlockingPipelineJob,
+} from '../../utils/pipelineJobPolicy';
 import {
   CheckCircle2,
   XCircle,
@@ -32,14 +36,20 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
   const returnToCorrectionMutation = useReturnToCorrectionForPipeline();
   const [returnSuccessMsg, setReturnSuccessMsg] = useState<string | null>(null);
 
+  const returnPayload = buildPipelineReturnPayload(projectPath);
+
   const handleReturnToCorrection = async () => {
     if (!taskId) return;
     try {
       await returnToCorrectionMutation.mutateAsync({
         taskId,
-        comment: 'Corrigir pipeline front-end',
+        projectPath,
+        comment: returnPayload.comment,
+        tag: returnPayload.tag,
       });
-      setReturnSuccessMsg('Tarefa enviada para Correção no ClickUp com mensagem "Corrigir pipeline front-end"!');
+      setReturnSuccessMsg(
+        `Tarefa enviada para Correção no ClickUp com mensagem "${returnPayload.comment}"!`,
+      );
       setTimeout(() => setReturnSuccessMsg(null), 5000);
     } catch (_) {}
   };
@@ -116,32 +126,32 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
     switch (status) {
       case 'success':
         return {
-          bg: 'bg-emerald-950/80 text-emerald-300 border-emerald-600/50',
-          icon: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
-          label: 'Passou (Success)',
+          bg: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700/60',
+          icon: <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          label: 'Passou',
         };
       case 'failed':
         return {
-          bg: 'bg-rose-950/80 text-rose-300 border-rose-600/50',
-          icon: <XCircle className="w-4 h-4 text-rose-400" />,
-          label: 'Falhou (Failed)',
+          bg: 'bg-destructive text-destructive-foreground border-destructive',
+          icon: <XCircle className="w-4 h-4 text-destructive-foreground" />,
+          label: 'Falhou',
         };
       case 'running':
         return {
-          bg: 'bg-amber-950/80 text-amber-300 border-amber-600/50',
-          icon: <Clock className="w-4 h-4 animate-spin text-amber-400" />,
-          label: 'Em Execução',
+          bg: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-700/60',
+          icon: <Clock className="w-4 h-4 animate-spin text-sky-600 dark:text-sky-400" />,
+          label: 'Em execução',
         };
       case 'canceled':
       case 'skipped':
         return {
           bg: 'bg-muted text-muted-foreground border-border',
           icon: <Slash className="w-4 h-4 text-muted-foreground" />,
-          label: status === 'canceled' ? 'Cancelado' : 'Ignorado',
+          label: status === 'canceled' ? 'Cancelada' : 'Ignorada',
         };
       case 'manual':
         return {
-          bg: 'bg-primary/15 text-blue-600 dark:text-blue-400 border-primary/40',
+          bg: 'bg-primary/10 text-primary border-primary/30',
           icon: <PlayCircle className="w-4 h-4 text-primary" />,
           label: 'Manual',
         };
@@ -157,8 +167,8 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
   const globalBadge =
     pipelineHealth === 'warning'
       ? {
-          bg: 'bg-amber-950/80 text-amber-200 border-amber-600/50',
-          icon: <AlertTriangle className="w-4 h-4 text-amber-400" />,
+          bg: 'bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700/60',
+          icon: <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
           label: 'Aviso',
         }
       : getStatusBadge(pipeline.status);
@@ -235,10 +245,10 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
       {/* Failure Warning Banner */}
       {pipelineHealth === 'warning' && warningJobs.length > 0 && (
         <div
-          className="bg-amber-950/40 border-b border-amber-900/60 p-3 px-4 flex items-center gap-2 text-xs text-amber-200"
+          className="bg-amber-50 border-b border-amber-200 text-amber-950 dark:bg-amber-950/50 dark:border-amber-900/70 dark:text-amber-100 p-3 px-4 flex items-center gap-2 text-xs"
           data-testid="pipeline-warning-banner"
         >
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           <span>
             <strong>Aviso:</strong> {warningJobs.map((job) => job.name).join(', ')} não bloqueia o CR e não devolve a tarefa.
           </span>
@@ -246,9 +256,9 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
       )}
 
       {pipeline.status === 'failed' && realFailedJobs.length > 0 && (
-        <div className="bg-rose-950/40 border-b border-rose-900/60 p-3 px-4 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-300">
+        <div className="bg-rose-50 border-b border-rose-200 text-rose-950 dark:bg-rose-950/50 dark:border-rose-900/70 dark:text-rose-100 p-3 px-4 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-destructive shrink-0" />
             <span>
               <strong>Atenção:</strong> A pipeline falhou em {realFailedJobs.length} {realFailedJobs.length === 1 ? 'job' : 'jobs'}:{' '}
               <strong className="underline">{realFailedJobs.map((j) => j.name).join(', ')}</strong>
@@ -260,7 +270,7 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
               type="button"
               onClick={handleReturnToCorrection}
               disabled={returnToCorrectionMutation.isPending}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded text-xs font-semibold shadow-md transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-destructive hover:bg-destructive/90 text-destructive-foreground rounded text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
               data-testid="pipeline-return-to-correction-btn"
             >
               {returnToCorrectionMutation.isPending ? (
@@ -271,7 +281,7 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
               ) : (
                 <>
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Retornar para Correção ("Corrigir pipeline front-end")</span>
+                  <span>Retornar para Correção (&quot;{returnPayload.comment}&quot;)</span>
                 </>
               )}
             </button>
@@ -280,8 +290,8 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
       )}
 
       {returnSuccessMsg && (
-        <div className="bg-emerald-950/80 border-b border-emerald-800/80 p-2.5 px-4 text-xs text-emerald-300 flex items-center gap-2 font-medium">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="bg-emerald-50 border-b border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-800/80 dark:text-emerald-200 p-2.5 px-4 text-xs flex items-center gap-2 font-medium">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>{returnSuccessMsg}</span>
         </div>
       )}
@@ -294,10 +304,10 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
             <span>Estágios: {stageOrder.length}</span>
           </span>
           <span>Jobs Totais: <strong className="text-foreground">{totalJobs}</strong></span>
-          <span className="text-emerald-400">Passou: {successJobs.length}</span>
-          {realFailedJobs.length > 0 && <span className="text-rose-400 font-bold">Falhou: {realFailedJobs.length}</span>}
-          {warningJobs.length > 0 && <span className="text-amber-400 font-bold">Aviso: {warningJobs.length}</span>}
-          {runningJobs.length > 0 && <span className="text-amber-400">Em Execução: {runningJobs.length}</span>}
+          <span className="text-emerald-700 dark:text-emerald-400 font-medium">Passou: {successJobs.length}</span>
+          {realFailedJobs.length > 0 && <span className="text-destructive font-semibold">Falhou: {realFailedJobs.length}</span>}
+          {warningJobs.length > 0 && <span className="text-amber-700 dark:text-amber-400 font-semibold">Aviso: {warningJobs.length}</span>}
+          {runningJobs.length > 0 && <span className="text-sky-700 dark:text-sky-400 font-medium">Em execução: {runningJobs.length}</span>}
         </div>
 
         {pipeline.duration && (
@@ -332,15 +342,15 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                 <React.Fragment key={stageName}>
                   {/* Stage Column Card */}
                   <div
-                    className={`w-64 shrink-0 rounded-lg border bg-card/90 shadow-lg overflow-hidden transition-colors duration-150 ease ${
+                    className={`w-64 shrink-0 rounded-lg border bg-card/90 shadow-sm overflow-hidden transition-colors duration-150 ease ${
                       hasFailedJob
-                        ? 'border-rose-800/80 shadow-rose-950/20'
+                        ? 'border-rose-300 dark:border-rose-800/80'
                         : hasWarningJob
-                        ? 'border-amber-700/80 shadow-amber-950/20'
+                        ? 'border-amber-300 dark:border-amber-700/80'
                         : hasRunningJob
-                        ? 'border-amber-800/80 shadow-amber-950/20'
+                        ? 'border-sky-300 dark:border-sky-800/80'
                         : allSuccess
-                        ? 'border-emerald-800/50 shadow-emerald-950/10'
+                        ? 'border-emerald-200 dark:border-emerald-800/50'
                         : 'border'
                     }`}
                     data-testid={`stage-card-${stageName}`}
@@ -358,19 +368,19 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
 
                       {hasFailedJob ? (
                         <span title="Estágio com falha">
-                          <XCircle className="w-4 h-4 text-rose-400" />
+                          <XCircle className="w-4 h-4 text-destructive" />
                         </span>
                       ) : hasWarningJob ? (
                         <span title="Aviso — não devolve a tarefa">
-                          <AlertTriangle className="w-4 h-4 text-amber-400" />
+                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                         </span>
                       ) : hasRunningJob ? (
                         <span title="Estágio em execução">
-                          <Clock className="w-4 h-4 animate-spin text-amber-400" />
+                          <Clock className="w-4 h-4 animate-spin text-sky-600 dark:text-sky-400" />
                         </span>
                       ) : allSuccess ? (
                         <span title="Estágio concluído">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         </span>
                       ) : null}
                     </div>
@@ -379,13 +389,13 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                     <div className="p-2 space-y-2">
                       {jobs.map((job) => {
                         const warningJob = job.status === 'failed' && isNonBlockingPipelineJob(job.name);
-                        const jobBadge = warningJob
-                          ? {
-                              bg: 'bg-amber-950/80 text-amber-200 border-amber-600/50',
-                              icon: <AlertTriangle className="w-4 h-4 text-amber-400" />,
-                              label: 'Aviso',
-                            }
-                          : getStatusBadge(job.status);
+                        const jobIcon = warningJob ? (
+                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        ) : job.status === 'failed' ? (
+                          <XCircle className="w-4 h-4 text-destructive" />
+                        ) : (
+                          getStatusBadge(job.status).icon
+                        );
                         const durationText = formatDuration(job.duration);
 
                         return (
@@ -393,11 +403,11 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                             key={job.id}
                             className={`p-2.5 rounded-md border transition-colors duration-150 ease text-xs flex items-center justify-between gap-2 ${
                               warningJob
-                                ? 'bg-amber-950/30 border-amber-800/60 text-amber-200'
+                                ? 'bg-amber-50 border-amber-200 text-amber-950 dark:bg-amber-950/40 dark:border-amber-800/70 dark:text-amber-100'
                                 : job.status === 'failed'
-                                ? 'bg-rose-950/30 border-rose-800/60 text-rose-200'
+                                ? 'bg-rose-50 border-rose-200 text-rose-950 dark:bg-rose-950/40 dark:border-rose-800/70 dark:text-rose-100'
                                 : job.status === 'running'
-                                ? 'bg-amber-950/30 border-amber-800/60 text-amber-200'
+                                ? 'bg-sky-50 border-sky-200 text-sky-950 dark:bg-sky-950/40 dark:border-sky-800/70 dark:text-sky-100'
                                 : job.status === 'success'
                                 ? 'bg-muted/40 border/80 text-foreground hover:border'
                                 : 'bg-muted/20 border/40 text-muted-foreground'
@@ -405,7 +415,7 @@ export const PipelineViewer: React.FC<PipelineViewerProps> = ({ mrIid, projectPa
                             data-testid={`job-item-${job.id}`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="shrink-0">{jobBadge.icon}</span>
+                              <span className="shrink-0">{jobIcon}</span>
                               <span className="font-mono font-medium truncate text-[11px]" title={job.name}>
                                 {job.name}
                               </span>

@@ -1966,7 +1966,7 @@ export function crDevServerPlugin(): PluginOption {
               const rawBody = await readRequestBody(req);
               bodyData = rawBody ? JSON.parse(rawBody) : {};
             } catch (_) {}
-            const commentText = bodyData.commentText || bodyData.comment_text || 'Corrigir pipeline front-end';
+            const commentText = bodyData.commentText || bodyData.comment_text || 'Corrigir pipeline';
             try {
               if (
                 isProofAttestedCommentText(String(commentText)) &&

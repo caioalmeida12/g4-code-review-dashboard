@@ -290,17 +290,20 @@ export function useReturnToCorrectionForPipeline() {
       taskCustomId,
       taskName,
       comment,
+      tag,
       ...meta
     }: CrActionMetadata & {
       taskId: string;
       taskCustomId?: string;
       taskName?: string;
       comment?: string;
+      tag?: string;
     }) => {
-      const commentText = comment || "Corrigir pipeline front-end";
+      const commentText = comment || "Corrigir pipeline";
+      const appliedTag = tag || "cr-corrigir";
       await tagTaskMutation.mutateAsync({
         taskId,
-        tag: "cr-front-end-corrigir",
+        tag: appliedTag,
       });
       await updateStatusMutation.mutateAsync({ taskId, status: "em correção" });
       await postCommentMutation.mutateAsync({ taskId, commentText });
@@ -310,7 +313,7 @@ export function useReturnToCorrectionForPipeline() {
         taskId,
         taskCustomId,
         taskName,
-        tagsApplied: ["cr-front-end-corrigir"],
+        tagsApplied: [appliedTag],
         detail: commentText,
       });
     },

@@ -38,7 +38,7 @@ describe('PipelineViewer Component', () => {
     });
 
     // Header global
-    expect(screen.getByTestId('pipeline-global-status')).toHaveTextContent('Passou (Success)');
+    expect(screen.getByTestId('pipeline-global-status')).toHaveTextContent('Passou');
     expect(screen.getByText('#9901')).toBeInTheDocument();
     expect(screen.getByText('fix/JUL000-corrigir-socket-timeout-master')).toBeInTheDocument();
 
@@ -65,28 +65,31 @@ describe('PipelineViewer Component', () => {
       expect(screen.getByTestId('pipeline-viewer')).toBeInTheDocument();
     });
 
-    expect(screen.getByTestId('pipeline-global-status')).toHaveTextContent('Falhou (Failed)');
+    expect(screen.getByTestId('pipeline-global-status')).toHaveTextContent('Falhou');
     expect(screen.getByText('Atenção:')).toBeInTheDocument();
     expect(screen.getByTestId('stage-card-test')).toBeInTheDocument();
     expect(screen.getByTestId('job-item-12')).toHaveTextContent('unit-tests');
   });
 
-  it('deve permitir acionar o retorno para correção quando a pipeline falhar', async () => {
+  it('deve permitir acionar o retorno para correção detectando o repo/API sem travar em front-end', async () => {
     const Wrapper = createTestWrapper();
-    render(<PipelineViewer mrIid={102} taskId="task-2" />, { wrapper: Wrapper });
+    render(
+      <PipelineViewer mrIid={102} taskId="task-2" projectPath="desenvolvimento/flex-api-ts" />,
+      { wrapper: Wrapper },
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId('pipeline-viewer')).toBeInTheDocument();
     });
 
     const returnBtn = screen.getByTestId('pipeline-return-to-correction-btn');
-    expect(returnBtn).toBeInTheDocument();
+    expect(returnBtn).toHaveTextContent('Retornar para Correção ("Corrigir pipeline (flex-api-ts)")');
 
     fireEvent.click(returnBtn);
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Tarefa enviada para Correção no ClickUp com mensagem "Corrigir pipeline front-end"/i)
+        screen.getByText(/Tarefa enviada para Correção no ClickUp com mensagem "Corrigir pipeline \(flex-api-ts\)"/i)
       ).toBeInTheDocument();
     });
   });

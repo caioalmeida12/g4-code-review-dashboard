@@ -391,7 +391,7 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
                       )}
                       {task.has_conflicts && (
                         <span
-                          className="inline-flex items-center gap-1 rounded-full bg-status-fix px-1.5 py-0.5 text-[10px] font-medium text-white"
+                          className="inline-flex items-center gap-1 rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-medium text-destructive-foreground"
                           data-testid={`conflict-badge-${task.id}`}
                         >
                           <GitMerge className="size-3" />
@@ -410,7 +410,7 @@ export const TaskTable: React.FC<TaskTableProps> = ({ onSelectTask }) => {
                       )}
                       {task.has_pipeline_failure && (
                         <span
-                          className="inline-flex items-center gap-1 rounded-full bg-status-fix px-1.5 py-0.5 text-[10px] font-medium text-white"
+                          className="inline-flex items-center gap-1 rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-medium text-destructive-foreground"
                           data-testid={`pipeline-failed-badge-${task.id}`}
                         >
                           <XCircle className="size-3" />

@@ -35,3 +35,33 @@ export function pipelineCountsAsSuccess(
   const health = classifyPipelineHealth(status, jobs);
   return health === 'ok' || health === 'warning';
 }
+
+const FRONTEND_REPO_HINTS = ['front-end', 'frontend', 'flex-chat-react', 'flex-case-front-end'];
+
+/** Extrai o nome curto do repositório a partir do projectPath (ex.: desenvolvimento/flex-api-ts → flex-api-ts). */
+export function extractRepoName(projectPath?: string | null): string | null {
+  const cleaned = (projectPath || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return null;
+  const parts = cleaned.split('/').filter(Boolean);
+  return parts[parts.length - 1] || null;
+}
+
+/** Monta comentário e tag de devolução de pipeline detectando o repo/API sem travar em front-end. */
+export function buildPipelineReturnPayload(projectPath?: string | null): {
+  comment: string;
+  tag: string;
+} {
+  const repoName = extractRepoName(projectPath);
+  if (!repoName) {
+    return {
+      comment: 'Corrigir pipeline',
+      tag: 'cr-corrigir',
+    };
+  }
+  const lower = repoName.toLowerCase();
+  const isFrontendOnly = FRONTEND_REPO_HINTS.some((hint) => lower.includes(hint));
+  return {
+    comment: `Corrigir pipeline (${repoName})`,
+    tag: isFrontendOnly ? 'cr-front-end-corrigir' : 'cr-corrigir',
+  };
+}
